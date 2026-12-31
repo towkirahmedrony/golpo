@@ -27,6 +27,13 @@ export function ChatView() {
   const restoreRef = useRef<{ height: number; top: number } | null>(null);
   const initialisedRef = useRef(false);
 
+  // A new thread starts at its latest message, whatever the last one was doing.
+  useEffect(() => {
+    initialisedRef.current = false;
+    stickToBottomRef.current = true;
+    restoreRef.current = null;
+  }, [conversationId]);
+
   // Mark the thread read whenever it is on screen and new mail arrives.
   useEffect(() => {
     if (!conversationId || !userId) return;
