@@ -25,7 +25,7 @@ export function SupportChat() {
 
   if (!userId) return null;
   if (roleLoading) return <FullScreenLoader />;
-  if (role) return <Navigate to="/inbox" replace />;
+  if (role) return <Navigate to="/studio" replace />;
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden bg-bg">

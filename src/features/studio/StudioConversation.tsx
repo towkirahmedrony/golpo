@@ -5,28 +5,28 @@ import { Avatar } from '../../components/ui/Avatar';
 import { Button } from '../../components/ui/Button';
 import { useToast } from '../../components/ui/Toast';
 import { cn } from '../../lib/cn';
-import { useAuth } from '../auth/AuthProvider';
 import { MessageThread } from '../chat/MessageThread';
 import {
   assignConversation,
   fetchProfileNames,
   setConversationStatus,
 } from '../chat/services/support';
-import { useInbox } from './InboxContext';
-import { InternalNotes } from './InternalNotes';
-import { STATUS_LABELS, StatusBadge } from './StatusBadge';
+import { useInbox } from '../support/InboxContext';
+import { InternalNotes } from '../support/InternalNotes';
+import { STATUS_LABELS, StatusBadge } from '../support/StatusBadge';
+import { useStudio } from './StudioContext';
 import type { ConversationStatus } from '../../types/db';
 
 const STATUSES: ConversationStatus[] = ['open', 'pending', 'resolved'];
 
 /** One user conversation, as the team works it: reply, assign, set status, take notes. */
-export function AdminConversation() {
+export function StudioConversation() {
   const params = useParams<{ conversationId: string }>();
   const conversationId = params.conversationId ?? '';
   const navigate = useNavigate();
-  const { userId } = useAuth();
+  const { userId, role } = useStudio();
   const { toast } = useToast();
-  const { conversations, roster, role, status, error, refresh, clearUnread } = useInbox();
+  const { conversations, roster, status, error, refresh, clearUnread } = useInbox();
   const [names, setNames] = useState<Record<string, string>>({});
   const [notesOpen, setNotesOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -85,22 +85,20 @@ export function AdminConversation() {
     }
   }
 
-  if (!userId) return null;
-
   if (!summary) {
     return (
       <div className="flex h-full min-w-0 flex-1 flex-col bg-bg">
-        <header className="flex items-center gap-2 border-b border-border bg-surface px-3 pt-[max(0.625rem,env(safe-area-inset-top,0px))] pb-2.5 sm:px-4">
+        <header className="flex items-center gap-2 border-b border-border bg-surface px-3 py-2.5 sm:px-4">
           <Link
-            to="/inbox"
+            to="/studio/inbox"
             className="inline-flex h-11 w-11 items-center justify-center rounded-full text-muted transition-colors duration-150 hover:bg-surface-2 hover:text-ink md:hidden"
             aria-label="Back to the inbox"
           >
             <ChevronLeft size={22} aria-hidden="true" />
           </Link>
-          <h1 className="text-[15px] font-medium text-ink">
+          <h2 className="text-[15px] font-medium text-ink">
             {status === 'loading' ? 'Opening conversation…' : 'Conversation unavailable'}
-          </h1>
+          </h2>
         </header>
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
           {status === 'loading' ? (
@@ -111,7 +109,7 @@ export function AdminConversation() {
               <p className="max-w-xs text-sm text-muted">
                 It may have been removed, or the link is wrong.
               </p>
-              <Button size="sm" onClick={() => navigate('/inbox')}>
+              <Button size="sm" onClick={() => navigate('/studio/inbox')}>
                 Back to the inbox
               </Button>
               {error ? (
@@ -130,9 +128,9 @@ export function AdminConversation() {
 
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col bg-bg">
-      <header className="flex items-center gap-2 border-b border-border bg-surface px-3 pt-[max(0.625rem,env(safe-area-inset-top,0px))] pb-2.5 sm:px-4">
+      <header className="flex items-center gap-2 border-b border-border bg-surface px-3 py-2.5 sm:px-4">
         <Link
-          to="/inbox"
+          to="/studio/inbox"
           className="inline-flex h-11 w-11 items-center justify-center rounded-full text-muted transition-colors duration-150 hover:bg-surface-2 hover:text-ink md:hidden"
           aria-label="Back to the inbox"
         >
@@ -141,9 +139,9 @@ export function AdminConversation() {
 
         <Avatar name={summary.user_display_name} path={summary.user_avatar_path} />
         <span className="flex min-w-0 flex-1 items-center gap-2">
-          <h1 className="min-w-0 truncate text-[15px] font-medium text-ink">
+          <h2 className="min-w-0 truncate text-[15px] font-medium text-ink">
             {summary.user_display_name}
-          </h1>
+          </h2>
           <StatusBadge status={summary.status} />
         </span>
 

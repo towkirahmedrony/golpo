@@ -28,10 +28,15 @@ the team's read cursor.
 - **States.** Loading, empty, error with retry, and offline notices.
 - **Themes.** Light, dark, or follow the system.
 
-### The staff side
+### Studio — the staff side
 
-- **Shared inbox.** Every admin and moderator sees every conversation, with the user's name, last
-  message preview, unread count, status and who it is assigned to.
+Staff never see the user chat. They work in **Studio**, a separate interface with its own sidebar,
+header and dashboard, at `/studio`. The old `/inbox` links redirect there.
+
+- **Overview.** Conversations by status, unassigned threads, registered users, staff and message
+  counts, all counted from the database on each load.
+- **Shared inbox.** `/studio/inbox`. Every admin and moderator sees every conversation, with the
+  user's name, last message preview, unread count, status and who it is assigned to.
 - **Search and filters.** Filter by status (open, pending, resolved), by assignment (anyone,
   unassigned, assigned to you), and search names and message text.
 - **Replying.** Staff reply into the same thread. Each reply shows which staff member sent it.
@@ -40,6 +45,13 @@ the team's read cursor.
 - **Status.** Open, pending and resolved. A staff reply moves an open thread to pending; a new user
   message reopens a pending or resolved one.
 - **Internal notes.** A separate, staff-only record per conversation, with its own composer.
+- **Users.** `/studio/users`, admin only. Every registered account with the state of its thread,
+  searchable by name, with a link into the conversation.
+- **Team.** `/studio/team`, admin only. Grant Studio access by email, change a role, or remove
+  access. The last admin cannot be demoted or removed; removing someone frees their conversations.
+- **Analytics.** `/studio/analytics`, admin only. New threads and messages in the last 30 days,
+  answered and unanswered threads, the first reply time, and what each staff member has answered.
+- **Settings.** `/studio/settings`, admin only. Appearance and the role rules the database enforces.
 
 Not included, on purpose: user-to-user messaging, group chats, voice notes, presence, push
 notifications, calls.
@@ -81,7 +93,8 @@ golpo/
 │   ├── features/
 │   │   ├── auth/                  AuthProvider, AuthPage, error copy
 │   │   ├── chat/                  Message thread, list, composer, attachments, services
-│   │   ├── support/               User support chat, shared admin inbox, internal notes
+│   │   ├── support/               User support chat, inbox list and context, internal notes
+│   │   ├── studio/                Studio shell, dashboard, inbox, users, team, analytics
 │   │   └── profile/               Profile dialog, avatar URL cache
 │   ├── hooks/                     Theme, online status
 │   ├── lib/                       Supabase client, env, time, message helpers
@@ -93,6 +106,7 @@ golpo/
 │   ├── migrations/20260102000000_message_server_time.sql
 │   ├── migrations/20260103000000_attachments_replies_reactions_reads.sql
 │   ├── migrations/20260104000000_support_inbox.sql
+│   ├── migrations/20260105000000_studio.sql
 │   ├── bootstrap_first_admin.sql First staff account, run by hand in the SQL Editor
 │   └── tests/support_rls.sql     Authorization boundary tests
 ├── .env.example
@@ -121,7 +135,7 @@ npm install
 ### 3. Create the Supabase tables
 
 Open your Supabase project, then **SQL Editor**, and run each file in
-`supabase/migrations/` in order (the four files dated 20260101 to 20260104).
+`supabase/migrations/` in order (the five files dated 20260101 to 20260105).
 
 The first migration creates the initial tables, their indexes and constraints, every RLS policy,
 the trusted SQL functions, the Realtime publication entry, and the private `avatars` storage
@@ -179,9 +193,9 @@ They cannot hand work to someone else or take a conversation another staff membe
 npm run dev
 ```
 
-Open http://localhost:5173. A staff account is sent to `/inbox`; anyone else lands in their own
+Open http://localhost:5173. A staff account is sent to `/studio`; anyone else lands in their own
 support chat, which is created the first time they open it. A second browser profile is the easiest
-way to write as a user while reading the inbox as staff.
+way to write as a user while working the inbox in Studio.
 
 > If your Supabase project requires email confirmation, each new account must confirm its address
 > before it can sign in. You can turn that requirement off under **Authentication → Providers →
@@ -240,6 +254,16 @@ Additional rules enforced by the database:
   it `pending`, and a user message reopens a `pending` or `resolved` one.
 - `conversation_internal_notes` has policies for staff only, so a user querying the table gets
   nothing back. A note is always written as its author.
+- Studio is gated twice. The `/studio` routes hide themselves from a non-staff account, and every
+  Studio call is a `SECURITY DEFINER` function that raises `not_staff` or `not_admin` for the rest:
+  `studio_overview()` for staff, and `studio_analytics()`, `studio_staff_activity()`,
+  `studio_list_users()`, `studio_add_staff()`, `studio_set_staff_role()` and `studio_remove_staff()`
+  for admins. A moderator calling one of the admin functions gets nothing.
+- `is_admin()` is NULL rather than false for an account that is not staff at all, so the Studio
+  functions test `is_admin() is not true` and a plain `not` never leaves a check open.
+- Studio cannot lock the project out: the last admin cannot be demoted (`last_admin`), an admin
+  cannot remove their own access, and removing a staff member returns their conversations to the
+  unassigned pool.
 - Triggers protect identity columns. A permitted update cannot change a profile's id and creation
   time.
 - Email addresses never leave `auth.users`. Other users only ever see `display_name` and
