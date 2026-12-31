@@ -4,8 +4,9 @@ import { ThemeProvider } from '../hooks/useTheme';
 import { isSupabaseConfigured, missingConfigMessage } from '../lib/env';
 import { AuthProvider, useAuth } from '../features/auth/AuthProvider';
 import { AuthPage } from '../features/auth/AuthPage';
-import { ChatLayout } from '../features/chat/ChatLayout';
-import { ChatView } from '../features/chat/ChatView';
+import { SupportChat } from '../features/support/SupportChat';
+import { AdminInbox } from '../features/support/AdminInbox';
+import { AdminConversation } from '../features/support/AdminConversation';
 import { SetupScreen } from './SetupScreen';
 import { FullScreenLoader } from './FullScreenLoader';
 import { ErrorBoundary } from './ErrorBoundary';
@@ -24,8 +25,9 @@ function ProtectedRoutes() {
 
   return (
     <Routes>
-      <Route path="/" element={<ChatLayout />}>
-        <Route path="c/:conversationId" element={<ChatView />} />
+      <Route path="/" element={<SupportChat />} />
+      <Route path="/inbox" element={<AdminInbox />}>
+        <Route path="c/:conversationId" element={<AdminConversation />} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

@@ -1,27 +1,46 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowDown, ChevronLeft } from 'lucide-react';
-import { Avatar } from '../../components/ui/Avatar';
+import { ArrowDown } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
-import { Skeleton } from '../../components/ui/Skeleton';
-import { useAuth } from '../auth/AuthProvider';
-import { useConversationSummary, useConversationsContext } from './ConversationsContext';
 import { useMessages } from './hooks/useMessages';
 import { MessageList } from './MessageList';
 import { Composer } from './Composer';
 import { ImageViewer } from './ImageViewer';
-import { markConversationRead } from './services/chat';
-import type { ChatMessage, MessageAttachment } from '../../types/db';
+import { markConversationRead } from './services/support';
+import type { ChatMessage, MessageAttachment, SenderRole } from '../../types/db';
 
-export function ChatView() {
-  const params = useParams<{ conversationId: string }>();
-  const conversationId = params.conversationId ?? '';
-  const navigate = useNavigate();
-  const { userId } = useAuth();
-  const summary = useConversationSummary(conversationId);
-  const { clearUnread, status: listStatus, refresh } = useConversationsContext();
+type Props = {
+  conversationId: string;
+  userId: string;
+  /** The role this account writes with: users write as 'user', staff as 'staff'. */
+  ownRole: SenderRole;
+  /** The name shown for anyone other than the reader. */
+  resolveName: (userId: string) => string;
+  counterpartLastReadAt: string | null;
+  disabled?: boolean;
+  emptyTitle: string;
+  emptyHint: string;
+  /** Called when the thread is read on screen, so the unread badge can be cleared. */
+  onRead?: () => void;
+};
+
+/**
+ * The message thread itself: history, live updates, sending and read cursors.
+ * Both the user's support chat and the staff conversation view render this, so
+ * neither can drift from the other in how messages are fetched or marked read.
+ */
+export function MessageThread({
+  conversationId,
+  userId,
+  ownRole,
+  resolveName,
+  counterpartLastReadAt,
+  disabled = false,
+  emptyTitle,
+  emptyHint,
+  onRead,
+}: Props) {
   const { messages, status, hasMore, loadingOlder, live, loadOlder, send, retry, toggleReaction, reload } =
-    useMessages(conversationId, userId ?? '');
+    useMessages(conversationId, userId, ownRole);
 
   const scrollerRef = useRef<HTMLDivElement>(null);
   const stickToBottomRef = useRef(true);
@@ -42,18 +61,18 @@ export function ChatView() {
     setViewing(null);
   }, [conversationId]);
 
-  // Mark the thread read whenever it is on screen and new mail arrives. Nobody
-  // else's message means nothing to mark, so no write goes out for our own.
+  // Mark the thread read whenever it is on screen and something new arrived.
+  // Nobody else's message means nothing to mark, so no write goes out for our own.
   const lastSenderId = messages.length > 0 ? messages[messages.length - 1]!.sender_id : null;
   useEffect(() => {
     if (!conversationId || !userId || !lastSenderId) return;
     if (document.visibilityState !== 'visible') return;
-    clearUnread(conversationId);
+    onRead?.();
     if (lastSenderId === userId) return;
     void markConversationRead(conversationId, userId).catch(() => {
       // A failed cursor update is retried on the next message; the UI stays usable.
     });
-  }, [conversationId, userId, clearUnread, messages.length, lastSenderId]);
+  }, [conversationId, userId, messages.length, lastSenderId, onRead]);
 
   const scrollToLatest = useCallback((smooth = false) => {
     const node = scrollerRef.current;
@@ -114,73 +133,10 @@ export function ChatView() {
     setShowJump(true);
   }, [messages]);
 
-  if (!conversationId || !userId) return null;
-
-  // The id in the address bar is not one of this person's conversations.
-  const missing = listStatus === 'ready' && !summary;
-
-  if (missing) {
-    return (
-      <div className="flex h-full min-w-0 flex-1 flex-col bg-bg">
-        <header className="flex items-center gap-2 border-b border-border bg-surface px-3 pt-[max(0.625rem,env(safe-area-inset-top,0px))] pb-2.5 sm:px-4">
-          <Link
-            to="/"
-            className="inline-flex h-11 w-11 items-center justify-center rounded-full text-muted transition-colors duration-150 hover:bg-surface-2 hover:text-ink md:hidden"
-            aria-label="Back to conversations"
-          >
-            <ChevronLeft size={22} aria-hidden="true" />
-          </Link>
-          <h1 className="text-[15px] font-medium text-ink">Conversation unavailable</h1>
-        </header>
-        <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-          <p className="text-[15px] font-medium text-ink">You are not part of this conversation</p>
-          <p className="max-w-xs text-sm text-muted">
-            It may have been removed, or the link belongs to someone else.
-          </p>
-          <div className="mt-1 flex gap-2">
-            <Button size="sm" onClick={() => navigate('/')}>
-              Back to conversations
-            </Button>
-            <Button variant="secondary" size="sm" onClick={() => void refresh()}>
-              Load again
-            </Button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="flex h-full min-w-0 flex-1 flex-col bg-bg">
-      <header className="flex items-center gap-2 border-b border-border bg-surface px-3 pt-[max(0.625rem,env(safe-area-inset-top,0px))] pb-2.5 sm:px-4">
-        <Link
-          to="/"
-          className="inline-flex h-11 w-11 items-center justify-center rounded-full text-muted transition-colors duration-150 hover:bg-surface-2 hover:text-ink md:hidden"
-          aria-label="Back to conversations"
-        >
-          <ChevronLeft size={22} aria-hidden="true" />
-        </Link>
-
-        {summary ? (
-          <>
-            <Avatar name={summary.other_display_name} path={summary.other_avatar_path} />
-            <h1 className="min-w-0 flex-1 truncate text-[15px] font-medium text-ink">
-              {summary.other_display_name}
-            </h1>
-          </>
-        ) : (
-          <span className="flex flex-1 items-center gap-3" aria-hidden="true">
-            <Skeleton className="h-10 w-10 rounded-full" />
-            <Skeleton className="h-4 w-32" />
-          </span>
-        )}
-      </header>
-
+    <>
       {live === 'interrupted' ? (
-        <p
-          role="status"
-          className="bg-surface-2 px-4 py-1.5 text-center text-xs text-muted"
-        >
+        <p role="status" className="bg-surface-2 px-4 py-1.5 text-center text-xs text-muted">
           Reconnecting. Messages you send are kept and sent again once Golpo is back.
         </p>
       ) : null}
@@ -221,15 +177,15 @@ export function ChatView() {
 
               {messages.length === 0 ? (
                 <div className="flex h-full flex-col items-center justify-center gap-2 px-8 text-center">
-                  <p className="text-[15px] font-medium text-ink">No messages here yet</p>
-                  <p className="text-sm text-muted">Write the first one below.</p>
+                  <p className="text-[15px] font-medium text-ink">{emptyTitle}</p>
+                  <p className="text-sm text-muted">{emptyHint}</p>
                 </div>
               ) : (
                 <MessageList
                   messages={messages}
                   userId={userId}
-                  otherName={summary?.other_display_name ?? 'them'}
-                  otherLastReadAt={summary?.other_last_read_at ?? null}
+                  resolveName={resolveName}
+                  otherLastReadAt={counterpartLastReadAt}
                   highlightId={highlightId}
                   onRetry={(id) => void retry(id)}
                   onReact={(messageId, emoji) => void toggleReaction(messageId, emoji)}
@@ -260,10 +216,10 @@ export function ChatView() {
       <Composer
         key={conversationId}
         conversationId={conversationId}
-        disabled={status !== 'ready'}
+        disabled={disabled || status !== 'ready'}
         replyTo={replyTo}
         onCancelReply={() => setReplyTo(null)}
-        otherName={summary?.other_display_name ?? 'them'}
+        otherName={replyTo ? resolveName(replyTo.sender_id) : 'them'}
         meId={userId}
         onSend={async (payload) => {
           await send({ body: payload.body, attachments: payload.attachments, replyTo });
@@ -272,6 +228,6 @@ export function ChatView() {
       />
 
       <ImageViewer attachment={viewing} onClose={() => setViewing(null)} />
-    </div>
+    </>
   );
 }

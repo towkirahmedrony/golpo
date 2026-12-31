@@ -8,6 +8,20 @@ export type Profile = {
   updated_at: string;
 };
 
+export type StaffRole = 'admin' | 'moderator';
+
+export type StaffMember = {
+  user_id: string;
+  role: StaffRole;
+  display_name: string;
+  avatar_path: string | null;
+};
+
+export type ConversationStatus = 'open' | 'pending' | 'resolved';
+
+/** Who wrote a message, decided by the database and never by the browser. */
+export type SenderRole = 'user' | 'staff';
+
 export type MessageAttachment = {
   id: string;
   message_id: string;
@@ -31,6 +45,7 @@ export type Message = {
   id: string;
   conversation_id: string;
   sender_id: string;
+  sender_role: SenderRole;
   client_id: string;
   body: string;
   created_at: string;
@@ -57,20 +72,50 @@ export type MessageRow = Message & {
   reply_to: ReplyPreview | null;
 };
 
-/** One row of the `list_conversations()` SQL function. */
-export type ConversationSummary = {
+/** One row of the `list_my_conversation()` SQL function: the user's own thread. */
+export type SupportConversation = {
   id: string;
-  type: 'direct';
+  status: ConversationStatus;
   updated_at: string;
-  other_user_id: string;
-  other_display_name: string;
-  other_avatar_path: string | null;
+  last_message_at: string | null;
+  last_message_body: string | null;
+  last_message_sender_id: string | null;
+  last_message_sender_role: SenderRole | null;
+  last_message_attachment_count: number;
+  unread_count: number;
+  /** The latest moment any staff member read the thread. */
+  staff_last_read_at: string | null;
+};
+
+/** One row of the `list_support_inbox()` SQL function: a conversation in the staff inbox. */
+export type InboxConversation = {
+  id: string;
+  user_id: string;
+  user_display_name: string;
+  user_avatar_path: string | null;
+  status: ConversationStatus;
+  assigned_staff_id: string | null;
+  assigned_staff_name: string | null;
   last_message_body: string | null;
   last_message_at: string | null;
   last_message_sender_id: string | null;
+  last_message_sender_role: SenderRole | null;
   last_message_attachment_count: number;
+  updated_at: string;
   unread_count: number;
-  other_last_read_at: string | null;
+};
+
+export type InternalNote = {
+  id: string;
+  conversation_id: string;
+  author_id: string;
+  body: string;
+  created_at: string;
+};
+
+/** An internal note with the name of the staff member who wrote it. */
+export type InternalNoteRow = InternalNote & {
+  author_name: string;
 };
 
 /** A message in the UI: server rows plus optimistic ones waiting for the server. */

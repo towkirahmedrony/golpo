@@ -13,7 +13,7 @@ import {
 import { quoteSummary, replyPreviewOf } from '../../lib/messages';
 import { newClientId } from '../../lib/uuid';
 import type { ChatMessage } from '../../types/db';
-import { uploadAttachment, type UploadedAttachment } from './services/chat';
+import { uploadAttachment, type UploadedAttachment } from './services/support';
 
 type DraftFile = {
   key: string;

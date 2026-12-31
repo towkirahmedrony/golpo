@@ -11,8 +11,10 @@ const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 type Props = {
   messages: ChatMessage[];
   userId: string;
-  otherName: string;
+  /** The name shown for anyone other than the reader: the user, or a staff member. */
+  resolveName: (userId: string) => string;
   otherLastReadAt: string | null;
+  showSenderName?: boolean;
   highlightId?: string | null;
   onRetry: (clientId: string) => void;
   onReact: (messageId: string, emoji: string) => void;
@@ -21,15 +23,12 @@ type Props = {
   onJumpTo: (messageId: string) => void;
 };
 
-function nameFor(userId: string, me: string, otherName: string): string {
-  return userId === me ? 'You' : otherName;
-}
-
 export function MessageList({
   messages,
   userId,
-  otherName,
+  resolveName,
   otherLastReadAt,
+  showSenderName = true,
   highlightId = null,
   onRetry,
   onReact,
@@ -38,6 +37,7 @@ export function MessageList({
   onJumpTo,
 }: Props) {
   const [pickerFor, setPickerFor] = useState<string | null>(null);
+  const nameFor = (id: string) => (id === userId ? 'You' : resolveName(id));
 
   return (
     <ol className="mx-auto flex w-full max-w-3xl flex-col gap-1.5 px-3 py-4 sm:px-5">
@@ -51,7 +51,7 @@ export function MessageList({
           const entry = reactions.get(reaction.emoji) ?? { count: 0, mine: false, names: [] };
           entry.count += 1;
           entry.mine = entry.mine || reaction.user_id === userId;
-          entry.names.push(nameFor(reaction.user_id, userId, otherName));
+          entry.names.push(nameFor(reaction.user_id));
           reactions.set(reaction.emoji, entry);
         }
 
@@ -84,6 +84,12 @@ export function MessageList({
               ) : null}
 
               <div className={cn('flex max-w-[min(34rem,85%)] min-w-0 flex-col', mine ? 'items-end' : 'items-start')}>
+                {!mine && showSenderName ? (
+                  <span className="mb-0.5 px-1 text-[11px] font-medium text-muted">
+                    {nameFor(message.sender_id)}
+                  </span>
+                ) : null}
+
                 <div
                   className={cn(
                     'max-w-full rounded-2xl px-3.5 py-2 text-[15px] leading-relaxed',
@@ -104,7 +110,7 @@ export function MessageList({
                       )}
                     >
                       <span className="font-medium opacity-90">
-                        {nameFor(message.replyTo.sender_id, userId, otherName)}
+                        {nameFor(message.replyTo.sender_id)}
                       </span>
                       <span className="line-clamp-2 opacity-80">
                         {quoteSummary(message.replyTo)}

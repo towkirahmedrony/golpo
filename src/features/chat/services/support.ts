@@ -1,18 +1,26 @@
 import { requireSupabase } from '../../../lib/supabase';
-import { supabaseAnonKey, supabaseUrl } from '../../../lib/env';
 import { ATTACHMENT_BUCKET, extensionFor, imageSize } from '../../../lib/attachments';
 import { newClientId } from '../../../lib/uuid';
-import type { ConversationSummary, MessageAttachment, MessageRow, Profile } from '../../../types/db';
+import type {
+  ConversationStatus,
+  InboxConversation,
+  InternalNoteRow,
+  MessageAttachment,
+  MessageRow,
+  StaffMember,
+  StaffRole,
+  SupportConversation,
+} from '../../../types/db';
 
 export const MESSAGE_PAGE_SIZE = 30;
 
 /**
- * Everything the chat shows about a message in one request: its attachments,
- * its reactions, and the message it quotes.
+ * Everything a message shows: its attachments, its reactions, and the message it
+ * quotes.
  */
 const MESSAGE_SELECT = `
-  id, conversation_id, sender_id, client_id, body, created_at, updated_at, deleted_at,
-  reply_to_id, attachment_count,
+  id, conversation_id, sender_id, sender_role, client_id, body, created_at, updated_at,
+  deleted_at, reply_to_id, attachment_count,
   message_attachments (id, message_id, storage_path, file_name, mime_type, size_bytes, width, height, created_at),
   message_reactions (message_id, user_id, emoji, created_at),
   reply_to:messages!messages_reply_to_id_fkey (
@@ -21,90 +29,136 @@ const MESSAGE_SELECT = `
   )
 `;
 
-export async function fetchConversations(): Promise<ConversationSummary[]> {
-  const { data, error } = await requireSupabase().rpc('list_conversations');
+// ---------------------------------------------------------------------------
+// The user's side
+// ---------------------------------------------------------------------------
+
+/** The caller's support thread, created the first time they open it. */
+export async function getMyConversationId(): Promise<string> {
+  const { data, error } = await requireSupabase().rpc('get_or_create_my_conversation');
   if (error) throw error;
-  return (data ?? []) as ConversationSummary[];
-}
-
-export async function fetchConversation(conversationId: string): Promise<ConversationSummary | null> {
-  const list = await fetchConversations();
-  return list.find((item) => item.id === conversationId) ?? null;
-}
-
-export async function fetchProfile(userId: string): Promise<Profile | null> {
-  const { data, error } = await requireSupabase()
-    .from('profiles')
-    .select('id, display_name, avatar_path, created_at, updated_at')
-    .eq('id', userId)
-    .maybeSingle();
-  if (error) throw error;
-  return (data as Profile | null) ?? null;
-}
-
-/** Escape the characters that carry meaning inside a PostgREST `ilike` filter. */
-function likePattern(query: string): string {
-  const cleaned = query.replace(/[,()*\\]/g, ' ').trim();
-  return `%${cleaned.replace(/[%_]/g, (char) => `\\${char}`)}%`;
-}
-
-export async function searchProfiles(query: string, excludeUserId: string): Promise<Profile[]> {
-  let request = requireSupabase()
-    .from('profiles')
-    .select('id, display_name, avatar_path, created_at, updated_at')
-    .neq('id', excludeUserId)
-    .order('display_name', { ascending: true })
-    .limit(20);
-
-  const trimmed = query.trim();
-  if (trimmed.length > 0) {
-    request = request.ilike('display_name', likePattern(trimmed));
-  }
-
-  const { data, error } = await request;
-  if (error) throw error;
-  return (data ?? []) as Profile[];
-}
-
-/**
- * Start (or reopen) a one-to-one conversation.
- *
- * The trusted Edge Function is asked first; if it is not deployed the same
- * operation falls back to the SQL function, which enforces the same rules.
- */
-export async function startConversation(otherUserId: string): Promise<string> {
-  const client = requireSupabase();
-
-  if (supabaseUrl) {
-    const { data: sessionData } = await client.auth.getSession();
-    const token = sessionData.session?.access_token ?? null;
-    if (token) {
-      try {
-        const response = await fetch(`${supabaseUrl}/functions/v1/create-conversation`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${token}`,
-            apikey: supabaseAnonKey,
-          },
-          body: JSON.stringify({ userId: otherUserId }),
-        });
-        if (response.ok) {
-          const payload = (await response.json()) as { conversationId?: string };
-          if (payload.conversationId) return payload.conversationId;
-        }
-      } catch {
-        // Offline or function not deployed: the database function below is the same operation.
-      }
-    }
-  }
-
-  const { data, error } = await client.rpc('get_or_create_direct_conversation', {
-    p_other_user: otherUserId,
-  });
-  if (error) throw error;
+  if (!data) throw new Error('Conversation was not created.');
   return data as string;
 }
+
+export async function fetchMyConversation(): Promise<SupportConversation | null> {
+  const { data, error } = await requireSupabase().rpc('list_my_conversation');
+  if (error) throw error;
+  const rows = (data ?? []) as SupportConversation[];
+  return rows[0] ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// The staff side
+// ---------------------------------------------------------------------------
+
+/** The signed-in account's staff role, or null when they are an ordinary user. */
+export async function fetchStaffRole(userId: string): Promise<StaffRole | null> {
+  const { data, error } = await requireSupabase()
+    .from('staff_members')
+    .select('role')
+    .eq('user_id', userId)
+    .maybeSingle();
+  if (error) throw error;
+  return ((data as { role?: StaffRole } | null)?.role ?? null) as StaffRole | null;
+}
+
+/** The staff roster an admin assigns work from. */
+export async function fetchStaffRoster(): Promise<StaffMember[]> {
+  const { data, error } = await requireSupabase()
+    .from('staff_members')
+    .select('user_id, role, profile:profiles!staff_members_user_id_fkey(display_name, avatar_path)')
+    .order('role', { ascending: true });
+  if (error) throw error;
+
+  return ((data ?? []) as unknown as RosterRow[]).map((row) => ({
+    user_id: row.user_id,
+    role: row.role,
+    display_name: row.profile?.display_name ?? 'Staff',
+    avatar_path: row.profile?.avatar_path ?? null,
+  }));
+}
+
+type RosterRow = {
+  user_id: string;
+  role: StaffRole;
+  profile: { display_name: string; avatar_path: string | null } | null;
+};
+
+export async function fetchInbox(): Promise<InboxConversation[]> {
+  const { data, error } = await requireSupabase().rpc('list_support_inbox');
+  if (error) throw error;
+  return (data ?? []) as InboxConversation[];
+}
+
+/** Hand a conversation to a staff member, or clear the assignment with null. */
+export async function assignConversation(
+  conversationId: string,
+  staffId: string | null,
+): Promise<void> {
+  const { error } = await requireSupabase().rpc('assign_conversation', {
+    p_conversation: conversationId,
+    p_staff: staffId,
+  });
+  if (error) throw error;
+}
+
+export async function setConversationStatus(
+  conversationId: string,
+  status: ConversationStatus,
+): Promise<void> {
+  const { error } = await requireSupabase().rpc('set_conversation_status', {
+    p_conversation: conversationId,
+    p_status: status,
+  });
+  if (error) throw error;
+}
+
+export async function fetchInternalNotes(conversationId: string): Promise<InternalNoteRow[]> {
+  const { data, error } = await requireSupabase()
+    .from('conversation_internal_notes')
+    .select('id, conversation_id, author_id, body, created_at, author:profiles!conversation_internal_notes_author_id_fkey(display_name)')
+    .eq('conversation_id', conversationId)
+    .order('created_at', { ascending: true });
+  if (error) throw error;
+
+  return ((data ?? []) as unknown as NoteRow[]).map((row) => ({
+    id: row.id,
+    conversation_id: row.conversation_id,
+    author_id: row.author_id,
+    body: row.body,
+    created_at: row.created_at,
+    author_name: row.author?.display_name ?? 'Staff',
+  }));
+}
+
+type NoteRow = {
+  id: string;
+  conversation_id: string;
+  author_id: string;
+  body: string;
+  created_at: string;
+  author: { display_name: string } | null;
+};
+
+export async function addInternalNote(
+  conversationId: string,
+  authorId: string,
+  body: string,
+): Promise<InternalNoteRow> {
+  const { data, error } = await requireSupabase()
+    .from('conversation_internal_notes')
+    .insert({ conversation_id: conversationId, author_id: authorId, body })
+    .select('id, conversation_id, author_id, body, created_at')
+    .single();
+  if (error) throw error;
+  const row = data as Omit<InternalNoteRow, 'author_name'>;
+  return { ...row, author_name: 'You' };
+}
+
+// ---------------------------------------------------------------------------
+// Messages
+// ---------------------------------------------------------------------------
 
 export async function fetchMessages(
   conversationId: string,
@@ -155,12 +209,6 @@ export async function fetchAttachmentsFor(messageIds: string[]): Promise<Message
   if (error) throw error;
   return (data ?? []) as MessageAttachment[];
 }
-
-export type PendingAttachment = {
-  /** Local id, used as the React key before the server assigns one. */
-  key: string;
-  file: File;
-};
 
 export type UploadedAttachment = {
   storage_path: string;
@@ -216,8 +264,8 @@ export type SendMessageInput = {
 
 /**
  * Write the message and its attachments in one trusted call. The database
- * function checks membership, the reply target and the attachment folder, and
- * writes both rows together.
+ * function decides the sender's role from the account, checks the reply target
+ * and the attachment folder, and writes both rows together.
  */
 export async function sendMessage(input: SendMessageInput): Promise<MessageRow> {
   const client = requireSupabase();
@@ -257,11 +305,22 @@ export async function removeReaction(messageId: string, userId: string, emoji: s
   if (error) throw error;
 }
 
+/** Display names for the accounts in this workspace, used to label who wrote a reply. */
+export async function fetchProfileNames(): Promise<Record<string, string>> {
+  const { data, error } = await requireSupabase().from('profiles').select('id, display_name');
+  if (error) throw error;
+  return Object.fromEntries(
+    ((data ?? []) as { id: string; display_name: string }[]).map((row) => [row.id, row.display_name]),
+  );
+}
+
+/** Move the caller's read cursor to now. Staff and the conversation's user both use this. */
 export async function markConversationRead(conversationId: string, userId: string): Promise<void> {
   const { error } = await requireSupabase()
-    .from('conversation_members')
-    .update({ last_read_at: new Date().toISOString() })
-    .eq('conversation_id', conversationId)
-    .eq('user_id', userId);
+    .from('conversation_reads')
+    .upsert(
+      { conversation_id: conversationId, user_id: userId, last_read_at: new Date().toISOString() },
+      { onConflict: 'conversation_id,user_id' },
+    );
   if (error) throw error;
 }

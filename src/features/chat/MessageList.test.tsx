@@ -8,6 +8,7 @@ function build(overrides: Partial<ChatMessage>): ChatMessage {
     id: 'm1',
     conversation_id: 'c1',
     sender_id: 'me',
+    sender_role: 'user',
     client_id: 'client-1',
     body: 'hello',
     // Same local day as the test run, so the day divider reads "Today".
@@ -26,7 +27,7 @@ function build(overrides: Partial<ChatMessage>): ChatMessage {
 
 const baseProps = {
   userId: 'me',
-  otherName: 'Tarik',
+  resolveName: () => 'Tarik',
   otherLastReadAt: null,
   onRetry: vi.fn(),
   onReact: vi.fn(),
@@ -50,6 +51,17 @@ describe('MessageList', () => {
     expect(screen.getByText('Are you free later?')).toBeTruthy();
     expect(screen.getByText('Yes, after eight.')).toBeTruthy();
     expect(screen.getByText('Today')).toBeTruthy();
+  });
+
+  it('names the sender of a received message', () => {
+    render(
+      <MessageList
+        {...baseProps}
+        messages={[build({ id: 'm1', sender_id: 'you', sender_role: 'staff', body: 'On it.' })]}
+      />,
+    );
+
+    expect(screen.getByText('Tarik')).toBeTruthy();
   });
 
   it('offers a retry for a failed message and calls back with its client id', () => {

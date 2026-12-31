@@ -1,28 +1,28 @@
-import { useState } from 'react';
-import { Outlet, useParams } from 'react-router-dom';
+import { Navigate, Outlet, useMatch } from 'react-router-dom';
 import { WifiOff } from 'lucide-react';
 import { BrandMark } from '../../components/layout/Brand';
-import { Button } from '../../components/ui/Button';
+import { FullScreenLoader } from '../../app/FullScreenLoader';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import { cn } from '../../lib/cn';
 import { useAuth } from '../auth/AuthProvider';
-import { ProfileDialog } from '../profile/ProfileDialog';
-import { ConversationList } from './ConversationList';
-import { ConversationsProvider } from './ConversationsContext';
-import { NewConversationDialog } from './NewConversationDialog';
+import { InboxProvider } from './InboxContext';
+import { InboxList } from './InboxList';
+import { useStaffRole } from './useStaffRole';
 
-export function ChatLayout() {
-  const params = useParams<{ conversationId: string }>();
-  const conversationId = params.conversationId ?? null;
+/** The shared staff inbox: a conversation list beside the open conversation. */
+export function AdminInbox() {
   const { userId } = useAuth();
   const online = useOnlineStatus();
-  const [profileOpen, setProfileOpen] = useState(false);
-  const [newConversationOpen, setNewConversationOpen] = useState(false);
+  const { role, loading } = useStaffRole(userId);
+  const match = useMatch('/inbox/c/:conversationId');
+  const conversationId = match?.params.conversationId ?? null;
 
   if (!userId) return null;
+  if (loading) return <FullScreenLoader />;
+  if (!role) return <Navigate to="/" replace />;
 
   return (
-    <ConversationsProvider userId={userId} activeConversationId={conversationId}>
+    <InboxProvider userId={userId} role={role}>
       <div className="flex h-dvh flex-col overflow-hidden">
         {!online ? (
           <p
@@ -41,33 +41,24 @@ export function ChatLayout() {
               conversationId ? 'hidden md:flex' : 'flex w-full',
             )}
           >
-            <ConversationList
-              onNewConversation={() => setNewConversationOpen(true)}
-              onOpenProfile={() => setProfileOpen(true)}
-            />
+            <InboxList />
           </aside>
 
           <main className={cn('min-w-0 flex-1', conversationId ? 'flex' : 'hidden md:flex')}>
             {conversationId ? (
               <Outlet />
             ) : (
-              <div className="flex h-full w-full flex-col items-center justify-center gap-4 px-8 text-center">
+              <div className="flex h-full w-full flex-col items-center justify-center gap-3 px-8 text-center">
                 <BrandMark className="h-12 w-12" />
                 <h1 className="text-lg font-medium text-ink">Pick a conversation</h1>
                 <p className="max-w-xs text-sm text-muted">
-                  Nobody is selected. Open a thread on the left, or start a new one.
+                  Open a thread on the left to read it and reply.
                 </p>
-                <Button size="sm" onClick={() => setNewConversationOpen(true)}>
-                  Start a conversation
-                </Button>
               </div>
             )}
           </main>
         </div>
       </div>
-
-      <NewConversationDialog open={newConversationOpen} onClose={() => setNewConversationOpen(false)} />
-      <ProfileDialog open={profileOpen} onClose={() => setProfileOpen(false)} />
-    </ConversationsProvider>
+    </InboxProvider>
   );
 }

@@ -6,6 +6,7 @@ function message(overrides: Partial<ChatMessage> & Pick<ChatMessage, 'id' | 'cre
   return {
     conversation_id: 'c1',
     sender_id: 'u1',
+    sender_role: 'user',
     client_id: overrides.id,
     body: 'hello',
     updated_at: null,

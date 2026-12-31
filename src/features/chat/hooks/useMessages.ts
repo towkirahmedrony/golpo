@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { requireSupabase } from '../../../lib/supabase';
 import { fromRealtime, replyPreviewOf, sortMessages, toSent, upsertMessage } from '../../../lib/messages';
 import { newClientId } from '../../../lib/uuid';
-import type { ChatMessage, Message, MessageReaction } from '../../../types/db';
+import type { ChatMessage, Message, MessageReaction, SenderRole } from '../../../types/db';
 import {
   MESSAGE_PAGE_SIZE,
   addReaction,
@@ -11,7 +11,7 @@ import {
   removeReaction,
   sendMessage,
   type UploadedAttachment,
-} from '../services/chat';
+} from '../services/support';
 
 type Status = 'loading' | 'ready' | 'error';
 
@@ -37,7 +37,12 @@ export type MessagesState = {
   reload: () => void;
 };
 
-export function useMessages(conversationId: string, userId: string): MessagesState {
+export function useMessages(
+  conversationId: string,
+  userId: string,
+  /** The role this account writes with; used only for the optimistic row. */
+  ownRole: SenderRole,
+): MessagesState {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [status, setStatus] = useState<Status>('loading');
   const [hasMore, setHasMore] = useState(false);
@@ -154,6 +159,7 @@ export function useMessages(conversationId: string, userId: string): MessagesSta
         id: optimisticId,
         conversation_id: conversationId,
         sender_id: userId,
+        sender_role: ownRole,
         client_id: clientId,
         body: trimmed,
         created_at: now,
@@ -184,7 +190,7 @@ export function useMessages(conversationId: string, userId: string): MessagesSta
         );
       }
     },
-    [conversationId, deliver, userId],
+    [conversationId, deliver, ownRole, userId],
   );
 
   const retry = useCallback(

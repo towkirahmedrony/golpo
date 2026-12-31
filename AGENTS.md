@@ -11,7 +11,7 @@ Build a lightweight, reliable, mobile-first private messaging web app for person
 
 The app should prioritize:
 
-- Fast, dependable one-to-one messaging.
+- Fast, dependable user-to-support messaging in a shared staff inbox.
 - A clean and intuitive chat interface.
 - Secure authentication and strict conversation privacy.
 - Real-time message delivery and status updates.
@@ -133,23 +133,37 @@ Never expose the Supabase service-role key or any privileged secret in frontend 
 
 Build the smallest useful messaging experience first.
 
+### Communication model — the only one
+
+Golpo is a private **user-to-support** messaging platform, not a messenger and not a group chat.
+
+- One regular user sends messages.
+- Every authorised admin and moderator reads one shared support inbox.
+- Any authorised staff member can reply to a user's conversation, and all staff see the same
+  conversation and its history.
+- A conversation belongs to one user, never to an individual staff member. Staff do not create a
+  second conversation with the same user.
+- Assignment to a staff member records responsibility; it never grants or removes access.
+
 ### MVP features
 
 1. Sign up and sign in.
 2. Sign out.
 3. User profile with display name and optional avatar.
-4. A list of available users or approved contacts.
-5. One-to-one conversations.
-6. Send and receive text messages in real time.
-7. Conversation list with latest message preview and timestamp.
-8. Message timestamps.
-9. Unread message indicator.
-10. Responsive mobile-first chat interface.
-11. Loading, empty, offline, and error states.
+4. One conversation per user, created on first use.
+5. Send and receive text messages in real time.
+6. Conversation status: open, pending, resolved.
+7. Shared staff inbox with user identity, last message preview, unread count, status and assignee.
+8. Staff assignment, transfer and release.
+9. Staff-only internal notes on a conversation.
+10. Message timestamps, unread indicator and read status.
+11. Responsive mobile-first chat interface.
+12. Loading, empty, offline, and error states.
+
+See `README.md` for the exact schema and policies the running app uses.
 
 ### Later features — only when requested
 
-- Group conversations.
 - Image, video, and document attachments.
 - Voice messages.
 - Message replies and reactions.
@@ -181,27 +195,51 @@ A practical starting model:
 | `created_at` | timestamptz | Default current timestamp |
 | `updated_at` | timestamptz | Maintained on update |
 
+### `staff_members`
+
+| Column | Type | Notes |
+|---|---|---|
+| `user_id` | uuid | Primary key; references `profiles.id` |
+| `role` | text | `admin` or `moderator` |
+| `created_at` | timestamptz | Default current timestamp |
+
+Written by the service role only. There must be no client policy that lets an account grant itself
+staff membership.
+
 ### `conversations`
 
 | Column | Type | Notes |
 |---|---|---|
 | `id` | uuid | Primary key |
-| `type` | text/enum | Initially `direct`; group support can come later |
-| `created_by` | uuid | References profile/user |
+| `user_id` | uuid | The conversation's user; unique, so each user has one conversation |
+| `assigned_staff_id` | uuid | Nullable; responsibility only, not ownership |
+| `status` | text | `open`, `pending` or `resolved` |
 | `created_at` | timestamptz | Default current timestamp |
 | `updated_at` | timestamptz | Updated when appropriate |
+| `last_message_at` | timestamptz | Updated when a message lands |
 
-### `conversation_members`
+### `conversation_reads`
 
 | Column | Type | Notes |
 |---|---|---|
 | `conversation_id` | uuid | References conversations |
 | `user_id` | uuid | References profiles/auth users |
-| `joined_at` | timestamptz | Membership start |
-| `last_read_at` | timestamptz | Optional read cursor |
-| `role` | text | Optional; e.g. `member`, `admin` |
+| `last_read_at` | timestamptz | The reader's cursor |
 
-Use a composite unique constraint on `(conversation_id, user_id)`. Add indexes for both lookup directions.
+One row per reader: the user's cursor and each staff member's cursor. Only the owner of the row may
+write it.
+
+### `conversation_internal_notes`
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | uuid | Primary key |
+| `conversation_id` | uuid | References conversations |
+| `author_id` | uuid | The staff member who wrote it |
+| `body` | text | Validated length |
+| `created_at` | timestamptz | Default current timestamp |
+
+Staff only, in every policy. A user must never be able to read a note.
 
 ### `messages`
 
@@ -210,6 +248,7 @@ Use a composite unique constraint on `(conversation_id, user_id)`. Add indexes f
 | `id` | uuid | Primary key |
 | `conversation_id` | uuid | References conversations |
 | `sender_id` | uuid | References auth user |
+| `sender_role` | text | `user` or `staff`, set by the database, never by the client |
 | `body` | text | Message content; validate length |
 | `created_at` | timestamptz | Default current timestamp |
 | `updated_at` | timestamptz | Optional edit timestamp |
@@ -603,6 +642,8 @@ Unless the user asks, do not:
 - Implement voice/video calling.
 - Claim the app has end-to-end encryption merely because it uses HTTPS or Supabase.
 - Expose a public user directory.
+- Implement user-to-user messaging, user-created group conversations, or a separate admin copy of a
+  user's conversation.
 - Add complex role systems or enterprise administration.
 - Add unnecessary analytics, tracking, or advertising.
 - Overbuild for hypothetical scale.
