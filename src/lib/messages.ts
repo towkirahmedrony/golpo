@@ -1,4 +1,4 @@
-import type { ChatMessage, Message } from '../types/db';
+import type { ChatMessage, Message, MessageRow, ReplyPreview } from '../types/db';
 import { isSameDay } from './time';
 
 export function compareMessages(a: ChatMessage, b: ChatMessage): number {
@@ -29,11 +29,50 @@ export function upsertMessage(messages: ChatMessage[], incoming: ChatMessage): C
   return sortMessages(next);
 }
 
-export function toSent(row: Message): ChatMessage {
-  return { ...row, status: 'sent' };
+/** A message row from the database, with its attachments, reactions and quote. */
+export function toSent(row: MessageRow): ChatMessage {
+  return {
+    ...row,
+    status: 'sent',
+    attachments: row.message_attachments ?? [],
+    reactions: row.message_reactions ?? [],
+    replyTo: row.reply_to ?? null,
+  };
+}
+
+/** A row that arrived over Realtime, which carries no embedded relations. */
+export function fromRealtime(row: Message): ChatMessage {
+  return {
+    ...row,
+    status: 'sent',
+    attachments: [],
+    reactions: [],
+    replyTo: null,
+  };
+}
+
+/** The quote shown above a reply, built from a message already on screen. */
+export function replyPreviewOf(message: ChatMessage): ReplyPreview {
+  return {
+    id: message.id,
+    sender_id: message.sender_id,
+    body: message.body,
+    created_at: message.created_at,
+    attachment_count: message.attachments.length,
+    attachments: message.attachments,
+  };
 }
 
 export function isStartsNewDay(previous: ChatMessage | undefined, current: ChatMessage): boolean {
   if (!previous) return true;
   return !isSameDay(previous.created_at, current.created_at);
+}
+
+/** One line summary of a quoted message: its text, or what kind of file it is. */
+export function quoteSummary(reply: ReplyPreview): string {
+  const text = reply.body.trim();
+  if (text) return text;
+  const first = reply.attachments[0];
+  if (!first) return 'Message';
+  return first.mime_type.startsWith('image/') ? 'Photo' : first.file_name;
 }

@@ -18,13 +18,20 @@ arrives. Everything is built on Supabase, so there is no server to run.
 - **Conversation list.** Latest message preview, timestamps, unread counts, search by name or text,
   ordered by the most recent message.
 - **New conversation.** Search the people who have joined Golpo and open a thread with one of them.
+- **Attachments.** Send up to four images or documents per message. Images preview before sending
+  and open in a full-screen viewer with a download link; documents show their name, type and size
+  with a download action. Limits, upload states and failed uploads are handled in the composer.
+- **Replies.** Quote any message, with the sender and the original text or attachment in the preview.
+  Tapping the quote jumps to the original.
+- **Reactions.** Six quick emoji per message, with counts and who reacted, updated live.
+- **Read receipts.** Sent and read ticks on your own messages, driven by the other person's cursor
+  and updated in real time.
 - **History.** The last 30 messages load first; older pages load when you scroll to the top, and
   the scroll position is kept.
 - **States.** Loading skeletons, empty states, error states with a retry, and an offline notice.
 - **Themes.** Light, dark, or follow the system.
 
-Not in 1.0, on purpose: group chats, attachments, voice notes, read receipts, presence, push
-notifications, calls.
+Not included, on purpose: group chats, voice notes, presence, push notifications, calls.
 
 ---
 
@@ -72,6 +79,7 @@ golpo/
 ├── supabase/
 │   ├── migrations/20260101000000_init.sql
 │   ├── migrations/20260102000000_message_server_time.sql
+│   ├── migrations/20260103000000_attachments_replies_reactions_reads.sql
 │   └── functions/create-conversation/index.ts
 ├── .env.example
 ├── index.html
@@ -104,7 +112,8 @@ Open your Supabase project, then **SQL Editor**, then paste the contents of
 
 The first migration creates the four tables, their indexes and constraints, every RLS policy, the
 trusted SQL functions, the Realtime publication entry, and the private `avatars` storage bucket.
-The second one puts message timestamps under the server clock.
+The second puts message timestamps under the server clock. The third adds attachments, replies,
+reactions and read receipts, plus the private `attachments` bucket.
 
 With the CLI instead:
 
@@ -181,7 +190,9 @@ Permissions live in PostgreSQL, not in the browser.
 | `profiles`            | Any signed-in user                                | Update your own row only                             |
 | `conversations`       | Members only                                      | None from the client; created by a trusted function   |
 | `conversation_members`| Members of that conversation                      | Update your own `last_read_at` only                   |
-| `messages`            | Members of that conversation                      | Insert as yourself into a conversation you belong to  |
+| `messages`            | Members of that conversation                      | None from the client; written by `send_message()`      |
+| `message_attachments` | Members of that conversation                      | Senders, on their own message                          |
+| `message_reactions`   | Members of that conversation                      | Insert and delete your own only                        |
 
 Additional rules enforced by the database:
 
@@ -199,6 +210,16 @@ Additional rules enforced by the database:
 - The `avatars` bucket is private. Images are read through short-lived signed URLs, and a user can
   only write inside their own `<user-id>/` folder.
 - `list_conversations()` is `SECURITY DEFINER` and only ever returns rows for `auth.uid()`.
+- `send_message()` is the only way to write a message. It reads the sender from `auth.uid()`, checks
+  membership, refuses a reply target from another conversation, refuses an attachment path outside
+  the conversation's folder, and writes the message and its attachments together.
+- The `attachments` bucket is private and keyed by conversation: the first folder of every object is
+  a conversation id, and the storage policies only allow a member of that conversation to read or
+  upload. Only the uploader can delete an object.
+- A reaction carries `user_id` and is checked against `auth.uid()`, and the primary key
+  `(message_id, user_id, emoji)` makes a duplicate reaction impossible.
+- Read state is `conversation_members.last_read_at`, which only its owner may update; a member can
+  never write another person's cursor.
 
 ---
 
@@ -209,7 +230,9 @@ Additional rules enforced by the database:
 | `profiles`             | `id` (PK, → `auth.users`), `display_name`, `avatar_path`, `created_at`, `updated_at`         |
 | `conversations`        | `id` (PK), `type` (`direct`), `created_by`, `created_at`, `updated_at`                       |
 | `conversation_members` | `conversation_id`, `user_id` (PK together), `joined_at`, `last_read_at`                      |
-| `messages`             | `id` (PK), `conversation_id`, `sender_id`, `client_id`, `body`, `created_at`, `updated_at`, `deleted_at` |
+| `messages`             | `id` (PK), `conversation_id`, `sender_id`, `client_id`, `body`, `reply_to_id`, `attachment_count`, `created_at`, `updated_at`, `deleted_at` |
+| `message_attachments`  | `id` (PK), `message_id`, `storage_path`, `file_name`, `mime_type`, `size_bytes`, `width`, `height`, `created_at` |
+| `message_reactions`    | `message_id`, `user_id`, `emoji` (PK together), `created_at` |
 
 `messages.client_id` is generated by the browser for each send and uniquely keyed with the sender,
 which makes a retry idempotent and lets the optimistic row be matched to the row the server saved.
@@ -222,6 +245,10 @@ Functions:
   unread count.
 - `is_conversation_member(conversation_id)` — the RLS helper.
 - `handle_new_user()` — creates a profile when an account is created.
+- `send_message(conversation, client_id, body, attachments, reply_to)` — the single write path for
+  a message, its reply link and its attachments.
+- `can_use_attachment(name)` — the storage policy helper: true only inside your own conversation's
+  folder.
 
 ---
 
@@ -257,6 +284,10 @@ Realtime delivery, RLS enforcement and storage uploads must be checked against y
 ## Notes and limits
 
 - Messages are plain text, rendered as text. Nothing is injected as HTML.
+- Attachments are capped at 4 per message, 5 MB per image and 10 MB per document, and must be on the
+  allowed type list checked in the composer, in the bucket and by the database.
+- Byte-level upload progress is not available from the Supabase storage client, so the composer
+  shows an uploading state per send and keeps the files when an upload fails.
 - Message history is paginated at 30 rows per request.
 - Realtime is a delivery hint, never the source of truth: the database is fetched on load, after
   every reconnect and when the browser comes back online, and every row is keyed by id so a

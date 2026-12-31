@@ -9,7 +9,9 @@ import { useConversationSummary, useConversationsContext } from './Conversations
 import { useMessages } from './hooks/useMessages';
 import { MessageList } from './MessageList';
 import { Composer } from './Composer';
+import { ImageViewer } from './ImageViewer';
 import { markConversationRead } from './services/chat';
+import type { ChatMessage, MessageAttachment } from '../../types/db';
 
 export function ChatView() {
   const params = useParams<{ conversationId: string }>();
@@ -18,7 +20,7 @@ export function ChatView() {
   const { userId } = useAuth();
   const summary = useConversationSummary(conversationId);
   const { clearUnread, status: listStatus, refresh } = useConversationsContext();
-  const { messages, status, hasMore, loadingOlder, live, loadOlder, send, retry, reload } =
+  const { messages, status, hasMore, loadingOlder, live, loadOlder, send, retry, toggleReaction, reload } =
     useMessages(conversationId, userId ?? '');
 
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -26,6 +28,9 @@ export function ChatView() {
   const restoreRef = useRef<{ height: number; top: number } | null>(null);
   const initialisedRef = useRef(false);
   const [showJump, setShowJump] = useState(false);
+  const [replyTo, setReplyTo] = useState<ChatMessage | null>(null);
+  const [viewing, setViewing] = useState<MessageAttachment | null>(null);
+  const [highlightId, setHighlightId] = useState<string | null>(null);
 
   // A new thread starts at its latest message, whatever the last one was doing.
   useEffect(() => {
@@ -33,17 +38,22 @@ export function ChatView() {
     stickToBottomRef.current = true;
     restoreRef.current = null;
     setShowJump(false);
+    setReplyTo(null);
+    setViewing(null);
   }, [conversationId]);
 
-  // Mark the thread read whenever it is on screen and new mail arrives.
+  // Mark the thread read whenever it is on screen and new mail arrives. Nobody
+  // else's message means nothing to mark, so no write goes out for our own.
+  const lastSenderId = messages.length > 0 ? messages[messages.length - 1]!.sender_id : null;
   useEffect(() => {
-    if (!conversationId || !userId) return;
+    if (!conversationId || !userId || !lastSenderId) return;
     if (document.visibilityState !== 'visible') return;
     clearUnread(conversationId);
+    if (lastSenderId === userId) return;
     void markConversationRead(conversationId, userId).catch(() => {
       // A failed cursor update is retried on the next message; the UI stays usable.
     });
-  }, [conversationId, userId, clearUnread, messages.length]);
+  }, [conversationId, userId, clearUnread, messages.length, lastSenderId]);
 
   const scrollToLatest = useCallback((smooth = false) => {
     const node = scrollerRef.current;
@@ -58,6 +68,15 @@ export function ChatView() {
     if (node) restoreRef.current = { height: node.scrollHeight, top: node.scrollTop };
     loadOlder();
   }, [loadOlder]);
+
+  /** Bring a quoted message into view, when it is part of the loaded thread. */
+  const jumpToMessage = useCallback((messageId: string) => {
+    const node = document.getElementById(`message-${messageId}`);
+    if (!node) return;
+    node.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setHighlightId(messageId);
+    window.setTimeout(() => setHighlightId((current) => (current === messageId ? null : current)), 1200);
+  }, []);
 
   function handleScroll() {
     const node = scrollerRef.current;
@@ -206,7 +225,18 @@ export function ChatView() {
                   <p className="text-sm text-muted">Write the first one below.</p>
                 </div>
               ) : (
-                <MessageList messages={messages} userId={userId} onRetry={(id) => void retry(id)} />
+                <MessageList
+                  messages={messages}
+                  userId={userId}
+                  otherName={summary?.other_display_name ?? 'them'}
+                  otherLastReadAt={summary?.other_last_read_at ?? null}
+                  highlightId={highlightId}
+                  onRetry={(id) => void retry(id)}
+                  onReact={(messageId, emoji) => void toggleReaction(messageId, emoji)}
+                  onReply={setReplyTo}
+                  onOpenImage={setViewing}
+                  onJumpTo={jumpToMessage}
+                />
               )}
             </>
           ) : null}
@@ -227,7 +257,21 @@ export function ChatView() {
         ) : null}
       </div>
 
-      <Composer key={conversationId} onSend={send} disabled={status !== 'ready'} />
+      <Composer
+        key={conversationId}
+        conversationId={conversationId}
+        disabled={status !== 'ready'}
+        replyTo={replyTo}
+        onCancelReply={() => setReplyTo(null)}
+        otherName={summary?.other_display_name ?? 'them'}
+        meId={userId}
+        onSend={async (payload) => {
+          await send({ body: payload.body, attachments: payload.attachments, replyTo });
+          setReplyTo(null);
+        }}
+      />
+
+      <ImageViewer attachment={viewing} onClose={() => setViewing(null)} />
     </div>
   );
 }

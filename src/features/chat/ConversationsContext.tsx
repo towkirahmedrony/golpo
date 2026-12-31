@@ -94,6 +94,7 @@ export function ConversationsProvider({ userId, activeConversationId, children }
             last_message_body: row.body,
             last_message_at: row.created_at,
             last_message_sender_id: row.sender_id,
+            last_message_attachment_count: row.attachment_count,
             updated_at: row.created_at,
             unread_count: isMine || isOpen ? existing.unread_count : existing.unread_count + 1,
           };
@@ -102,6 +103,15 @@ export function ConversationsProvider({ userId, activeConversationId, children }
             updated,
             ...current.filter((item) => item.id !== row.conversation_id),
           ]);
+        },
+      )
+      // The other reader moving their cursor is a read receipt: re-read the list
+      // so the ticks and the unread count follow along.
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'conversation_members' },
+        () => {
+          void refresh();
         },
       )
       .subscribe((nextStatus) => {

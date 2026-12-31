@@ -100,9 +100,12 @@ export function ConversationList({ onNewConversation, onOpenProfile }: Props) {
 
         <ul className="flex flex-col">
           {visible.map((item) => {
+            const mine = item.last_message_sender_id === userId;
             const preview = item.last_message_body
-              ? `${item.last_message_sender_id === userId ? 'You: ' : ''}${item.last_message_body}`
-              : 'No messages yet';
+              ? `${mine ? 'You: ' : ''}${item.last_message_body}`
+              : item.last_message_attachment_count > 0
+                ? `${mine ? 'You: ' : ''}Attachment`
+                : 'No messages yet';
 
             return (
               <li key={item.id}>

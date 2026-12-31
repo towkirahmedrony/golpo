@@ -1,14 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { requireSupabase } from '../../../lib/supabase';
-import { sortMessages, toSent, upsertMessage } from '../../../lib/messages';
+import { fromRealtime, replyPreviewOf, sortMessages, toSent, upsertMessage } from '../../../lib/messages';
 import { newClientId } from '../../../lib/uuid';
-import type { ChatMessage, Message } from '../../../types/db';
-import { MESSAGE_PAGE_SIZE, fetchMessages, sendMessage } from '../services/chat';
+import type { ChatMessage, Message, MessageReaction } from '../../../types/db';
+import {
+  MESSAGE_PAGE_SIZE,
+  addReaction,
+  fetchMessage,
+  fetchMessages,
+  removeReaction,
+  sendMessage,
+  type UploadedAttachment,
+} from '../services/chat';
 
 type Status = 'loading' | 'ready' | 'error';
 
 /** Where the live connection stands for this conversation. */
 export type LiveStatus = 'connecting' | 'live' | 'interrupted';
+
+export type SendPayload = {
+  body: string;
+  replyTo?: ChatMessage | null;
+  attachments?: UploadedAttachment[];
+};
 
 export type MessagesState = {
   messages: ChatMessage[];
@@ -17,8 +31,9 @@ export type MessagesState = {
   loadingOlder: boolean;
   live: LiveStatus;
   loadOlder: () => void;
-  send: (body: string) => Promise<void>;
+  send: (payload: SendPayload) => Promise<void>;
   retry: (clientId: string) => Promise<void>;
+  toggleReaction: (messageId: string, emoji: string) => Promise<void>;
   reload: () => void;
 };
 
@@ -97,29 +112,70 @@ export function useMessages(conversationId: string, userId: string): MessagesSta
       });
   }, [conversationId]);
 
+  /** Read one message in full: attachments, quote and reactions in a single query. */
+  const hydrate = useCallback(async (messageId: string) => {
+    try {
+      const row = await fetchMessage(messageId);
+      if (row) setMessages((current) => upsertMessage(current, toSent(row)));
+    } catch {
+      // The bare row from Realtime is already on screen; the details can wait.
+    }
+  }, []);
+
+  const deliver = useCallback(
+    async (
+      clientId: string,
+      body: string,
+      replyToId: string | null,
+      attachments: UploadedAttachment[],
+    ) => {
+      const saved = await sendMessage({
+        conversationId,
+        clientId,
+        body,
+        replyToId,
+        attachments,
+      });
+      setMessages((current) => upsertMessage(current, toSent(saved)));
+    },
+    [conversationId],
+  );
+
   const send = useCallback(
-    async (body: string) => {
+    async ({ body, replyTo = null, attachments = [] }: SendPayload) => {
       const trimmed = body.trim();
-      if (trimmed.length === 0) return;
+      if (trimmed.length === 0 && attachments.length === 0) return;
 
       const clientId = newClientId();
+      const optimisticId = `pending-${clientId}`;
+      const now = new Date().toISOString();
+
       const optimistic: ChatMessage = {
-        id: `pending-${clientId}`,
+        id: optimisticId,
         conversation_id: conversationId,
         sender_id: userId,
         client_id: clientId,
         body: trimmed,
-        created_at: new Date().toISOString(),
+        created_at: now,
         updated_at: null,
         deleted_at: null,
+        reply_to_id: replyTo?.id ?? null,
+        attachment_count: attachments.length,
         status: 'pending',
+        attachments: attachments.map((attachment, index) => ({
+          ...attachment,
+          id: `${optimisticId}-${index}`,
+          message_id: optimisticId,
+          created_at: now,
+        })),
+        reactions: [],
+        replyTo: replyTo ? replyPreviewOf(replyTo) : null,
       };
 
       setMessages((current) => upsertMessage(current, optimistic));
 
       try {
-        const saved = await sendMessage({ conversationId, senderId: userId, body: trimmed, clientId });
-        setMessages((current) => upsertMessage(current, toSent(saved)));
+        await deliver(clientId, trimmed, replyTo?.id ?? null, attachments);
       } catch {
         setMessages((current) =>
           current.map((message) =>
@@ -128,7 +184,7 @@ export function useMessages(conversationId: string, userId: string): MessagesSta
         );
       }
     },
-    [conversationId, userId],
+    [conversationId, deliver, userId],
   );
 
   const retry = useCallback(
@@ -138,33 +194,77 @@ export function useMessages(conversationId: string, userId: string): MessagesSta
       );
       if (!target || target.status !== 'failed') return;
 
-      const optimisticId = target.id;
       setMessages((current) =>
         current.map((message) =>
-          message.id === optimisticId ? { ...message, status: 'pending' } : message,
+          message.client_id === clientId ? { ...message, status: 'pending' } : message,
         ),
       );
 
       try {
-        const saved = await sendMessage({
-          conversationId,
-          senderId: userId,
-          body: target.body,
+        await deliver(
           clientId,
-        });
-        setMessages((current) => upsertMessage(current, toSent(saved)));
+          target.body,
+          target.reply_to_id,
+          target.attachments.map((attachment) => ({
+            storage_path: attachment.storage_path,
+            file_name: attachment.file_name,
+            mime_type: attachment.mime_type,
+            size_bytes: attachment.size_bytes,
+            width: attachment.width,
+            height: attachment.height,
+          })),
+        );
       } catch {
         setMessages((current) =>
           current.map((message) =>
-            message.id === optimisticId ? { ...message, status: 'failed' } : message,
+            message.client_id === clientId ? { ...message, status: 'failed' } : message,
           ),
         );
       }
     },
-    [conversationId, userId],
+    [deliver, userId],
   );
 
-  // Live inserts for the open conversation. Realtime is a hint, never the history:
+  const toggleReaction = useCallback(
+    async (messageId: string, emoji: string) => {
+      const target = messagesRef.current.find((message) => message.id === messageId);
+      if (!target) return;
+
+      const mine = target.reactions.find(
+        (reaction) => reaction.user_id === userId && reaction.emoji === emoji,
+      );
+
+      const nextReactions = mine
+        ? target.reactions.filter((reaction) => reaction !== mine)
+        : [
+            ...target.reactions,
+            { message_id: messageId, user_id: userId, emoji, created_at: new Date().toISOString() },
+          ];
+
+      const apply = (reactions: MessageReaction[]) =>
+        setMessages((current) =>
+          current.map((message) =>
+            message.id === messageId ? { ...message, reactions } : message,
+          ),
+        );
+
+      apply(nextReactions);
+
+      try {
+        if (mine) {
+          await removeReaction(messageId, userId, emoji);
+        } else {
+          await addReaction(messageId, userId, emoji);
+        }
+      } catch {
+        // Put the old reaction back: the server refused it.
+        apply(target.reactions);
+      }
+    },
+    [userId],
+  );
+
+  // Live updates for the open conversation. Realtime is a hint, never the history:
   // PostgreSQL stays the source of truth and every row is keyed by id. After a
   // dropped socket the thread is re-read once so nothing said offline is missed.
   useEffect(() => {
@@ -184,7 +284,46 @@ export function useMessages(conversationId: string, userId: string): MessagesSta
         },
         (payload) => {
           const row = payload.new as Message;
-          setMessages((current) => upsertMessage(current, toSent(row)));
+          setMessages((current) => upsertMessage(current, fromRealtime(row)));
+          // A row from Realtime carries no attachments, quote or reactions.
+          if (row.attachment_count > 0 || row.reply_to_id) void hydrate(row.id);
+        },
+      )
+      .on(
+        'postgres_changes',
+        { event: 'INSERT', schema: 'public', table: 'message_reactions' },
+        (payload) => {
+          const reaction = payload.new as MessageReaction;
+          setMessages((current) =>
+            current.map((message) =>
+              message.id === reaction.message_id &&
+              !message.reactions.some(
+                (item) => item.user_id === reaction.user_id && item.emoji === reaction.emoji,
+              )
+                ? { ...message, reactions: [...message.reactions, reaction] }
+                : message,
+            ),
+          );
+        },
+      )
+      .on(
+        'postgres_changes',
+        { event: 'DELETE', schema: 'public', table: 'message_reactions' },
+        (payload) => {
+          const gone = payload.old as Partial<MessageReaction>;
+          if (!gone?.message_id || !gone.user_id || !gone.emoji) return;
+          setMessages((current) =>
+            current.map((message) =>
+              message.id === gone.message_id
+                ? {
+                    ...message,
+                    reactions: message.reactions.filter(
+                      (item) => !(item.user_id === gone.user_id && item.emoji === gone.emoji),
+                    ),
+                  }
+                : message,
+            ),
+          );
         },
       )
       .subscribe((nextStatus) => {
@@ -200,7 +339,7 @@ export function useMessages(conversationId: string, userId: string): MessagesSta
     return () => {
       void client.removeChannel(channel);
     };
-  }, [conversationId, loadLatest]);
+  }, [conversationId, loadLatest, hydrate]);
 
   // The browser knows about a dead connection before the socket does.
   useEffect(() => {
@@ -220,6 +359,7 @@ export function useMessages(conversationId: string, userId: string): MessagesSta
     loadOlder,
     send,
     retry,
+    toggleReaction,
     reload: () => void loadLatest(),
   };
 }

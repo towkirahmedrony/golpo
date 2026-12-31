@@ -10,7 +10,12 @@ function message(overrides: Partial<ChatMessage> & Pick<ChatMessage, 'id' | 'cre
     body: 'hello',
     updated_at: null,
     deleted_at: null,
+    reply_to_id: null,
+    attachment_count: 0,
     status: 'sent',
+    attachments: [],
+    reactions: [],
+    replyTo: null,
     ...overrides,
   };
 }
