@@ -102,32 +102,30 @@ export function InboxList() {
         ))}
       </div>
 
-      {role === 'admin' ? (
-        <div className="flex gap-1.5 px-4 pb-2">
-          {(
-            [
-              { value: 'any', label: 'Anyone' },
-              { value: 'unassigned', label: 'Unassigned' },
-              { value: 'mine', label: 'Assigned to me' },
-            ] as { value: AssignFilter; label: string }[]
-          ).map((filter) => (
-            <button
-              key={filter.value}
-              type="button"
-              onClick={() => setAssignFilter(filter.value)}
-              aria-pressed={assignFilter === filter.value}
-              className={cn(
-                'shrink-0 rounded-full border px-3 py-1 text-xs transition-colors duration-150',
-                assignFilter === filter.value
-                  ? 'border-accent bg-accent-soft text-accent'
-                  : 'border-border text-muted hover:bg-surface-2',
-              )}
-            >
-              {filter.label}
-            </button>
-          ))}
-        </div>
-      ) : null}
+      <div className="flex gap-1.5 px-4 pb-2">
+        {(
+          [
+            { value: 'any', label: 'Anyone' },
+            { value: 'unassigned', label: 'Unassigned' },
+            { value: 'mine', label: 'Assigned to me' },
+          ] as { value: AssignFilter; label: string }[]
+        ).map((filter) => (
+          <button
+            key={filter.value}
+            type="button"
+            onClick={() => setAssignFilter(filter.value)}
+            aria-pressed={assignFilter === filter.value}
+            className={cn(
+              'shrink-0 rounded-full border px-3 py-1 text-xs transition-colors duration-150',
+              assignFilter === filter.value
+                ? 'border-accent bg-accent-soft text-accent'
+                : 'border-border text-muted hover:bg-surface-2',
+            )}
+          >
+            {filter.label}
+          </button>
+        ))}
+      </div>
 
       <nav className="scroll-thin flex-1 overflow-y-auto px-2 pb-4" aria-label="Conversations">
         {status === 'loading' ? <ConversationListSkeleton /> : null}

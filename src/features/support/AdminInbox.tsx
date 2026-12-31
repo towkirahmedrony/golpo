@@ -52,7 +52,7 @@ export function AdminInbox() {
                 <BrandMark className="h-12 w-12" />
                 <h1 className="text-lg font-medium text-ink">Pick a conversation</h1>
                 <p className="max-w-xs text-sm text-muted">
-                  Open a thread on the left to read it and reply.
+                  Open a conversation to read it and reply.
                 </p>
               </div>
             )}

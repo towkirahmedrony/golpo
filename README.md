@@ -93,6 +93,7 @@ golpo/
 │   ├── migrations/20260102000000_message_server_time.sql
 │   ├── migrations/20260103000000_attachments_replies_reactions_reads.sql
 │   ├── migrations/20260104000000_support_inbox.sql
+│   ├── bootstrap_first_admin.sql First staff account, run by hand in the SQL Editor
 │   └── tests/support_rls.sql     Authorization boundary tests
 ├── .env.example
 ├── index.html
@@ -152,16 +153,21 @@ VITE_SUPABASE_ANON_KEY=<your anon public key>
 These two values are meant for the browser. Access control comes from RLS, not from hiding them.
 Never put a service-role key or any other secret in a `VITE_` variable.
 
-### 5. Make someone staff
+### 5. Bootstrap the first admin
 
-Staff membership is never written by the app: there is no insert or update policy on
-`staff_members`, so only the project's service role can grant it. In the SQL Editor:
+Staff membership is never written by the app: `staff_members` has no insert or update policy and no
+grant to `authenticated`, so a browser cannot make anyone staff. The first admin is created by hand,
+once, with `supabase/bootstrap_first_admin.sql`.
 
-```sql
-insert into public.staff_members (user_id, role)
-values ('<the account uuid>', 'admin')       -- or 'moderator'
-on conflict (user_id) do update set role = excluded.role;
-```
+1. The person signs up at `/auth` and confirms their address.
+2. Open **SQL Editor**, paste `supabase/bootstrap_first_admin.sql`, and set `v_email` to their
+   address. Leave `v_role` as `admin`.
+3. Run the file. It fails loudly if no confirmed account matches that address, so a typo cannot
+   create a ghost admin. The roster it prints at the end is the check.
+4. Sign in as that account. Golpo sends staff to `/inbox`.
+
+Run the same file with another address and `v_role` set to `moderator` to add the rest of the team.
+Running it again for an existing staff member changes their role.
 
 Roles: an **admin** can assign a conversation to any staff member and sees the whole roster. A
 **moderator** can reply, change status, keep notes, and assign a free conversation to themselves.
