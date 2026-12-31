@@ -1,0 +1,157 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Golpo design tokens. Light is the default; .dark on <html> switches the set.
+   One accent (pine green), paper and ink neutrals, no gradients. */
+:root {
+  color-scheme: light;
+
+  --bg: #f4f6f4;
+  --surface: #ffffff;
+  --surface-2: #edf1ee;
+  --border: #dfe5e1;
+  --ink: #16211c;
+  --muted: #5e6b65;
+
+  --accent: #14655a;
+  --accent-hover: #0f5148;
+  --accent-ink: #ffffff;
+  --accent-soft: #dcedea;
+
+  --bubble-in: #ffffff;
+  --bubble-in-ink: var(--ink);
+  --bubble-out: #14655a;
+  --bubble-out-ink: #f1f7f5;
+
+  --danger: #b3261e;
+  --danger-soft: #fbeae8;
+}
+
+.dark {
+  color-scheme: dark;
+
+  --bg: #0e1311;
+  --surface: #151c19;
+  --surface-2: #1c2521;
+  --border: #27322d;
+  --ink: #e6ebe7;
+  --muted: #8c9b93;
+
+  --accent: #3fa089;
+  --accent-hover: #4cb49b;
+  --accent-ink: #06120f;
+  --accent-soft: #16302a;
+
+  --bubble-in: #1c2521;
+  --bubble-in-ink: var(--ink);
+  --bubble-out: #1f6b5b;
+  --bubble-out-ink: #e7f3f0;
+
+  --danger: #f08378;
+  --danger-soft: #35201e;
+
+  --shadow-panel: 0 1px 2px rgb(0 0 0 / 0.4), 0 10px 28px -16px rgb(0 0 0 / 0.7);
+}
+
+@theme {
+  --shadow-panel: 0 1px 2px rgb(16 33 28 / 0.06), 0 8px 24px -12px rgb(16 33 28 / 0.18);
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-border: var(--border);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-bubble-in: var(--bubble-in);
+  --color-bubble-in-ink: var(--bubble-in-ink);
+  --color-bubble-out: var(--bubble-out);
+  --color-bubble-out-ink: var(--bubble-out-ink);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+
+  --font-sans:
+    ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans Bengali', 'Helvetica Neue',
+    Arial, sans-serif;
+  --font-display:
+    'Iowan Old Style', 'Palatino Linotype', Palatino, 'Noto Serif Bengali', Georgia, serif;
+
+  --radius-card: 1rem;
+  --radius-bubble: 1.125rem;
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background-color: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    overscroll-behavior-y: none;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  ::selection {
+    background-color: var(--accent-soft);
+    color: var(--ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  button,
+  [role='button'] {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+@layer utilities {
+  /* Keeps the chat scroller tidy without taking a whole scrollbar on mobile. */
+  .scroll-thin {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+
+  .safe-bottom {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .text-balance {
+    text-wrap: balance;
+  }
+}
+
+@keyframes golpo-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-in-soft {
+  animation: golpo-in 0.22s ease-out both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
