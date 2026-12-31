@@ -7,11 +7,15 @@ import { MESSAGE_PAGE_SIZE, fetchMessages, sendMessage } from '../services/chat'
 
 type Status = 'loading' | 'ready' | 'error';
 
+/** Where the live connection stands for this conversation. */
+export type LiveStatus = 'connecting' | 'live' | 'interrupted';
+
 export type MessagesState = {
   messages: ChatMessage[];
   status: Status;
   hasMore: boolean;
   loadingOlder: boolean;
+  live: LiveStatus;
   loadOlder: () => void;
   send: (body: string) => Promise<void>;
   retry: (clientId: string) => Promise<void>;
@@ -23,25 +27,45 @@ export function useMessages(conversationId: string, userId: string): MessagesSta
   const [status, setStatus] = useState<Status>('loading');
   const [hasMore, setHasMore] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
+  const [live, setLive] = useState<LiveStatus>('connecting');
 
   const messagesRef = useRef(messages);
   const loadingOlderRef = useRef(false);
+  // Every fetch carries the number it was started with, so a slow answer for a
+  // conversation the reader already left cannot overwrite the one on screen.
+  const latestRequestRef = useRef(0);
 
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);
 
-  const loadLatest = useCallback(async () => {
-    setStatus('loading');
-    try {
-      const rows = await fetchMessages(conversationId, null);
-      setMessages(rows.map(toSent));
-      setHasMore(rows.length === MESSAGE_PAGE_SIZE);
-      setStatus('ready');
-    } catch {
-      setStatus('error');
-    }
-  }, [conversationId]);
+  const loadLatest = useCallback(
+    async (quiet = false) => {
+      const requestId = ++latestRequestRef.current;
+      if (!quiet) setStatus('loading');
+
+      try {
+        const rows = await fetchMessages(conversationId, null);
+        if (requestId !== latestRequestRef.current) return;
+
+        if (quiet) {
+          // Merge, so a page of history the reader already scrolled through stays.
+          setMessages((current) =>
+            rows.reduce<ChatMessage[]>((list, row) => upsertMessage(list, toSent(row)), current),
+          );
+        } else {
+          setMessages(rows.map(toSent));
+          setHasMore(rows.length === MESSAGE_PAGE_SIZE);
+        }
+        setStatus('ready');
+      } catch {
+        if (requestId !== latestRequestRef.current) return;
+        // A quiet catch-up that fails keeps the history that is already on screen.
+        if (!quiet) setStatus('error');
+      }
+    },
+    [conversationId],
+  );
 
   // Switching conversations clears the old thread and loads the new one.
   useEffect(() => {
@@ -57,7 +81,7 @@ export function useMessages(conversationId: string, userId: string): MessagesSta
     loadingOlderRef.current = true;
     setLoadingOlder(true);
 
-    void fetchMessages(conversationId, { created_at: oldest.created_at })
+    void fetchMessages(conversationId, { created_at: oldest.created_at, id: oldest.id })
       .then((rows) => {
         if (rows.length > 0) {
           setMessages((current) => sortMessages([...rows.map(toSent), ...current]));
@@ -65,7 +89,7 @@ export function useMessages(conversationId: string, userId: string): MessagesSta
         setHasMore(rows.length === MESSAGE_PAGE_SIZE);
       })
       .catch(() => {
-        // The page of older messages stays available to try again.
+        // The earlier page stays reachable, and the button can be pressed again.
       })
       .finally(() => {
         loadingOlderRef.current = false;
@@ -116,7 +140,9 @@ export function useMessages(conversationId: string, userId: string): MessagesSta
 
       const optimisticId = target.id;
       setMessages((current) =>
-        current.map((message) => (message.id === optimisticId ? { ...message, status: 'pending' } : message)),
+        current.map((message) =>
+          message.id === optimisticId ? { ...message, status: 'pending' } : message,
+        ),
       );
 
       try {
@@ -129,7 +155,9 @@ export function useMessages(conversationId: string, userId: string): MessagesSta
         setMessages((current) => upsertMessage(current, toSent(saved)));
       } catch {
         setMessages((current) =>
-          current.map((message) => (message.id === optimisticId ? { ...message, status: 'failed' } : message)),
+          current.map((message) =>
+            message.id === optimisticId ? { ...message, status: 'failed' } : message,
+          ),
         );
       }
     },
@@ -137,9 +165,13 @@ export function useMessages(conversationId: string, userId: string): MessagesSta
   );
 
   // Live inserts for the open conversation. Realtime is a hint, never the history:
-  // PostgreSQL stays the source of truth and every row is keyed by id.
+  // PostgreSQL stays the source of truth and every row is keyed by id. After a
+  // dropped socket the thread is re-read once so nothing said offline is missed.
   useEffect(() => {
     const client = requireSupabase();
+    let joinedBefore = false;
+    setLive('connecting');
+
     const channel = client
       .channel(`golpo:messages:${conversationId}`)
       .on(
@@ -155,18 +187,36 @@ export function useMessages(conversationId: string, userId: string): MessagesSta
           setMessages((current) => upsertMessage(current, toSent(row)));
         },
       )
-      .subscribe();
+      .subscribe((nextStatus) => {
+        if (nextStatus === 'SUBSCRIBED') {
+          setLive('live');
+          if (joinedBefore) void loadLatest(true);
+          joinedBefore = true;
+        } else if (nextStatus === 'CHANNEL_ERROR' || nextStatus === 'TIMED_OUT') {
+          setLive('interrupted');
+        }
+      });
 
     return () => {
       void client.removeChannel(channel);
     };
-  }, [conversationId]);
+  }, [conversationId, loadLatest]);
+
+  // The browser knows about a dead connection before the socket does.
+  useEffect(() => {
+    const catchUp = () => {
+      if (navigator.onLine) void loadLatest(true);
+    };
+    window.addEventListener('online', catchUp);
+    return () => window.removeEventListener('online', catchUp);
+  }, [loadLatest]);
 
   return {
     messages,
     status,
     hasMore,
     loadingOlder,
+    live,
     loadOlder,
     send,
     retry,

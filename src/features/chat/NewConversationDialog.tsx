@@ -7,11 +7,13 @@ import { Skeleton } from '../../components/ui/Skeleton';
 import { useToast } from '../../components/ui/Toast';
 import type { Profile } from '../../types/db';
 import { useAuth } from '../auth/AuthProvider';
+import { useConversationsContext } from './ConversationsContext';
 import { searchProfiles, startConversation } from './services/chat';
 
 export function NewConversationDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { userId } = useAuth();
   const { toast } = useToast();
+  const { refresh } = useConversationsContext();
   const navigate = useNavigate();
 
   const [query, setQuery] = useState('');
@@ -55,6 +57,9 @@ export function NewConversationDialog({ open, onClose }: { open: boolean; onClos
     setStartingId(user.id);
     try {
       const conversationId = await startConversation(user.id);
+      // Pull the new thread into the list first, so the chat header has a name
+      // the moment the screen opens instead of a loading placeholder.
+      await refresh();
       onClose();
       navigate(`/c/${conversationId}`);
     } catch {
@@ -80,7 +85,7 @@ export function NewConversationDialog({ open, onClose }: { open: boolean; onClos
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search people"
             autoFocus
-            className="h-10 w-full rounded-xl border border-border bg-bg pr-3 pl-9 text-sm text-ink placeholder:text-muted/70 focus:border-accent"
+            className="h-10 w-full rounded-xl border border-border bg-bg pr-3 pl-9 text-base text-ink placeholder:text-muted/70 focus:border-accent"
           />
         </label>
 

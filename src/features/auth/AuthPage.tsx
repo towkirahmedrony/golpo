@@ -5,6 +5,7 @@ import { Button } from '../../components/ui/Button';
 import { Field } from '../../components/ui/Field';
 import { cn } from '../../lib/cn';
 import { authErrorMessage, validateDisplayName, validatePassword } from './errors';
+import { hasSessionEnded } from './sessionNotice';
 
 type Mode = 'sign-in' | 'sign-up';
 
@@ -15,7 +16,9 @@ export function AuthPage() {
   const [password, setPassword] = useState('');
   const [errors, setErrors] = useState<{ displayName?: string; email?: string; password?: string }>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(() =>
+    hasSessionEnded() ? 'Your session ended. Sign in again to carry on.' : null,
+  );
   const [pending, setPending] = useState(false);
 
   function switchMode(next: Mode) {

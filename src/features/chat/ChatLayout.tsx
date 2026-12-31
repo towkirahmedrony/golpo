@@ -55,7 +55,7 @@ export function ChatLayout() {
                 <BrandMark className="h-12 w-12" />
                 <h1 className="text-lg font-medium text-ink">Pick a conversation</h1>
                 <p className="max-w-xs text-sm text-muted">
-                  Your messages stay between you and the person you are writing to.
+                  Nobody is selected. Open a thread on the left, or start a new one.
                 </p>
                 <Button size="sm" onClick={() => setNewConversationOpen(true)}>
                   Start a conversation

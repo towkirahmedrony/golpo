@@ -33,3 +33,6 @@ pnpm-debug.log*
 coverage
 .vitest
 .shots
+
+# local secrets (never committed)
+.secrets

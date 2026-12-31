@@ -32,14 +32,14 @@ export function ConversationList({ onNewConversation, onOpenProfile }: Props) {
 
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col bg-surface">
-      <header className="flex items-center justify-between gap-2 px-4 pt-4 pb-3">
+      <header className="flex items-center justify-between gap-2 px-4 pt-[max(1rem,env(safe-area-inset-top,0px))] pb-3">
         <span className="flex items-center gap-2.5">
           <BrandMark className="h-8 w-8" />
           <BrandWordmark />
         </span>
         <span className="flex items-center gap-1">
           <Button variant="ghost" size="icon" aria-label="Start a conversation" onClick={onNewConversation}>
-            <Plus size={20} />
+            <Plus size={20} aria-hidden="true" />
           </Button>
           <button
             type="button"
@@ -65,7 +65,7 @@ export function ConversationList({ onNewConversation, onOpenProfile }: Props) {
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Search"
-            className="h-10 w-full rounded-xl border border-border bg-bg pr-3 pl-9 text-sm text-ink placeholder:text-muted/70 focus:border-accent"
+            className="h-10 w-full rounded-xl border border-border bg-bg pr-3 pl-9 text-base text-ink placeholder:text-muted/70 focus:border-accent"
           />
         </label>
       </div>

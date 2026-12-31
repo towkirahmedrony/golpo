@@ -8,6 +8,7 @@ import { ChatLayout } from '../features/chat/ChatLayout';
 import { ChatView } from '../features/chat/ChatView';
 import { SetupScreen } from './SetupScreen';
 import { FullScreenLoader } from './FullScreenLoader';
+import { ErrorBoundary } from './ErrorBoundary';
 
 function AuthRoute() {
   const { status } = useAuth();
@@ -37,14 +38,16 @@ export default function App() {
   return (
     <ThemeProvider>
       <ToastProvider>
-        <AuthProvider>
-          <BrowserRouter>
-            <Routes>
-              <Route path="/auth" element={<AuthRoute />} />
-              <Route path="/*" element={<ProtectedRoutes />} />
-            </Routes>
-          </BrowserRouter>
-        </AuthProvider>
+        <ErrorBoundary>
+          <AuthProvider>
+            <BrowserRouter>
+              <Routes>
+                <Route path="/auth" element={<AuthRoute />} />
+                <Route path="/*" element={<ProtectedRoutes />} />
+              </Routes>
+            </BrowserRouter>
+          </AuthProvider>
+        </ErrorBoundary>
       </ToastProvider>
     </ThemeProvider>
   );

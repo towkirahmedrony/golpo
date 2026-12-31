@@ -49,7 +49,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   // Acts as the calling user: RLS applies to every query made with this client.
   const supabase = createClient(supabaseUrl, supabaseAnonKey, {
-    global: { headers: { Authorization: "Bearer " + authHeader } },
+    global: { headers: { Authorization: authHeader } },
     auth: { persistSession: false, autoRefreshToken: false },
   });
 

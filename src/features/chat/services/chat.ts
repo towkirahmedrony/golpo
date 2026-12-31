@@ -91,7 +91,7 @@ export async function startConversation(otherUserId: string): Promise<string> {
 
 export async function fetchMessages(
   conversationId: string,
-  before: { created_at: string } | null,
+  before: { created_at: string; id: string } | null,
   limit = MESSAGE_PAGE_SIZE,
 ): Promise<Message[]> {
   let request = requireSupabase()
@@ -103,8 +103,13 @@ export async function fetchMessages(
     .order('id', { ascending: false })
     .limit(limit);
 
+  // Keyset pagination: two messages can share a timestamp, so the id breaks the
+  // tie exactly the way the ORDER BY above does. A plain `created_at <` bound
+  // would drop the older row of such a pair.
   if (before) {
-    request = request.lt('created_at', before.created_at);
+    request = request.or(
+      `created_at.lt.${before.created_at},and(created_at.eq.${before.created_at},id.lt.${before.id})`,
+    );
   }
 
   const { data, error } = await request;

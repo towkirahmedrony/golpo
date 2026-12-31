@@ -9,15 +9,50 @@ type ModalProps = {
   children: ReactNode;
 };
 
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export function Modal({ open, title, onClose, children }: ModalProps) {
   const panelRef = useRef<HTMLDivElement>(null);
+  // The parent hands us a fresh closure on every render; keeping it in a ref
+  // stops the setup effect below from re-running and stealing focus mid-typing.
+  const onCloseRef = useRef(onClose);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!open) return;
 
     const previouslyFocused = document.activeElement as HTMLElement | null;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape') {
+        onCloseRef.current();
+        return;
+      }
+      if (event.key !== 'Tab') return;
+
+      const panel = panelRef.current;
+      if (!panel) return;
+      const stops = Array.from(panel.querySelectorAll<HTMLElement>(FOCUSABLE));
+      if (stops.length === 0) {
+        event.preventDefault();
+        panel.focus();
+        return;
+      }
+
+      const first = stops[0]!;
+      const last = stops[stops.length - 1]!;
+      const active = document.activeElement;
+
+      if (event.shiftKey && (active === first || active === panel)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
     };
 
     document.addEventListener('keydown', onKeyDown);
@@ -30,7 +65,7 @@ export function Modal({ open, title, onClose, children }: ModalProps) {
       document.body.style.overflow = previousOverflow;
       previouslyFocused?.focus();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
@@ -52,10 +87,12 @@ export function Modal({ open, title, onClose, children }: ModalProps) {
         <header className="flex items-center justify-between gap-4 border-b border-border px-5 py-3.5">
           <h2 className="text-base font-semibold text-ink">{title}</h2>
           <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Close">
-            <X size={18} />
+            <X size={18} aria-hidden="true" />
           </Button>
         </header>
-        <div className="scroll-thin flex-1 overflow-y-auto px-5 py-4">{children}</div>
+        <div className="scroll-thin flex-1 overflow-y-auto overscroll-contain px-5 pt-4 pb-[max(1rem,env(safe-area-inset-bottom,0px))]">
+          {children}
+        </div>
       </div>
     </div>
   );

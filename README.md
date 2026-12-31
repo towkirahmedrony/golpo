@@ -71,6 +71,7 @@ golpo/
 │   └── types/db.ts                Row types that mirror the SQL schema
 ├── supabase/
 │   ├── migrations/20260101000000_init.sql
+│   ├── migrations/20260102000000_message_server_time.sql
 │   └── functions/create-conversation/index.ts
 ├── .env.example
 ├── index.html
@@ -97,11 +98,13 @@ npm install
 
 ### 3. Create the Supabase tables
 
-Open your Supabase project, then **SQL Editor**, then paste the whole contents of
-`supabase/migrations/20260101000000_init.sql` and run it once.
+Open your Supabase project, then **SQL Editor**, then paste the contents of
+`supabase/migrations/20260101000000_init.sql` and run it once, followed by
+`supabase/migrations/20260102000000_message_server_time.sql`.
 
-That single migration creates the four tables, their indexes and constraints, every RLS policy, the
+The first migration creates the four tables, their indexes and constraints, every RLS policy, the
 trusted SQL functions, the Realtime publication entry, and the private `avatars` storage bucket.
+The second one puts message timestamps under the server clock.
 
 With the CLI instead:
 
@@ -187,6 +190,8 @@ Additional rules enforced by the database:
   a `SECURITY DEFINER` function that reads the caller from `auth.uid()`.
 - There is no update or delete policy on `messages`: a message body cannot be rewritten after it is
   written.
+- A `before insert` trigger on `messages` overwrites `created_at`, `updated_at` and `deleted_at`, so
+  a sender cannot backdate or post-date their own row to reorder a thread.
 - Triggers protect identity columns. A permitted update cannot change a membership's conversation or
   user, or a profile's id and creation time.
 - Email addresses never leave `auth.users`. Other users only ever see `display_name` and
@@ -241,8 +246,8 @@ npm test
 ```
 
 The suite covers the pieces that are easy to get wrong: message ordering and de-duplication
-(optimistic rows, Realtime events, retries), day dividers, auth error copy, and the rendered chat
-bubbles and sign-in form (through jsdom).
+(optimistic rows, Realtime events, retries), day dividers, auth error copy, the modal's keyboard
+focus loop, the crash screen, and the rendered chat bubbles and sign-in form (through jsdom).
 
 What is **not** verified in this repository: anything that needs a live Supabase project. Sign-up,
 Realtime delivery, RLS enforcement and storage uploads must be checked against your own project.
@@ -253,7 +258,10 @@ Realtime delivery, RLS enforcement and storage uploads must be checked against y
 
 - Messages are plain text, rendered as text. Nothing is injected as HTML.
 - Message history is paginated at 30 rows per request.
-- Realtime is a delivery hint, never the source of truth: the database is fetched on load and after
-  every reconnect, and every row is keyed by id so a duplicate event cannot duplicate a bubble.
+- Realtime is a delivery hint, never the source of truth: the database is fetched on load, after
+  every reconnect and when the browser comes back online, and every row is keyed by id so a
+  duplicate event cannot duplicate a bubble.
+- Older pages are fetched with a `(created_at, id)` keyset, so two messages written in the same
+  instant cannot hide each other at a page boundary.
 - `deleted_at` exists in the schema for a future soft delete; version 1.0 never sets it.
 - Only one-to-one conversations are supported. `conversations.type` is constrained to `direct`.

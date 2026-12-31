@@ -4,12 +4,14 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { supabase } from '../../lib/supabase';
 import type { Profile } from '../../types/db';
+import { clearSessionEnded, markSessionEnded } from './sessionNotice';
 
 type AuthStatus = 'loading' | 'signed-out' | 'signed-in';
 
@@ -39,6 +41,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<AuthStatus>('loading');
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<Profile | null>(null);
+  const signingOutRef = useRef(false);
 
   const refreshProfile = useCallback(async () => {
     const userId = session?.user.id;
@@ -57,14 +60,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     let active = true;
+    let wasSignedIn = false;
 
     supabase.auth.getSession().then(({ data }) => {
       if (!active) return;
+      wasSignedIn = Boolean(data.session);
       setSession(data.session);
       setStatus(data.session ? 'signed-in' : 'signed-out');
     });
 
-    const { data: subscription } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: subscription } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (event === 'SIGNED_OUT' && wasSignedIn && !signingOutRef.current) {
+        // The session ran out on its own, so the sign-in screen can say why.
+        markSessionEnded();
+      }
+      if (nextSession) {
+        wasSignedIn = true;
+        clearSessionEnded();
+      }
       setSession(nextSession);
       setStatus(nextSession ? 'signed-in' : 'signed-out');
     });
@@ -93,7 +106,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const signOut = useCallback(async () => {
     if (!supabase) return;
-    await supabase.auth.signOut();
+    signingOutRef.current = true;
+    try {
+      await supabase.auth.signOut();
+    } finally {
+      signingOutRef.current = false;
+    }
     setProfile(null);
   }, []);
 

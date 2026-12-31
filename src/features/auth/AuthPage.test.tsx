@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { AuthPage } from './AuthPage';
+import { markSessionEnded } from './sessionNotice';
 
 describe('AuthPage', () => {
   it('shows the sign-in form with labelled fields', () => {
@@ -18,6 +19,13 @@ describe('AuthPage', () => {
 
     expect(screen.getByLabelText('Display name')).toBeTruthy();
     expect(screen.getByText('At least 6 characters.')).toBeTruthy();
+  });
+
+  it('explains an expired session instead of dropping the person on a blank form', () => {
+    markSessionEnded();
+    render(<AuthPage />);
+
+    expect(screen.getByText('Your session ended. Sign in again to carry on.')).toBeTruthy();
   });
 
   it('reports the missing fields without contacting the server', () => {

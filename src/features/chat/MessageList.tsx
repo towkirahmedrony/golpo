@@ -12,7 +12,7 @@ type Props = {
 
 export function MessageList({ messages, userId, onRetry }: Props) {
   return (
-    <ol className="flex flex-col gap-1.5 px-3 py-4 sm:px-5">
+    <ol className="mx-auto flex w-full max-w-3xl flex-col gap-1.5 px-3 py-4 sm:px-5">
       {messages.map((message, index) => {
         const mine = message.sender_id === userId;
         const newDay = isStartsNewDay(messages[index - 1], message);
@@ -35,7 +35,10 @@ export function MessageList({ messages, userId, onRetry }: Props) {
                 )}
               >
                 <p className="break-words whitespace-pre-wrap">{message.body}</p>
-                <span className="mt-1 flex items-center justify-end gap-1.5 text-[11px] opacity-75">
+                <span
+                  className="mt-1 flex items-center justify-end gap-1.5 text-[11px] opacity-75"
+                  title={new Date(message.created_at).toLocaleString()}
+                >
                   {formatTime(message.created_at)}
                   {mine && message.status === 'pending' ? (
                     <>

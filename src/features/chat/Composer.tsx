@@ -35,7 +35,7 @@ export function Composer({ onSend, disabled = false }: Props) {
 
   return (
     <form
-      className="safe-bottom border-t border-border bg-surface px-3 pt-2.5 pb-2.5 sm:px-4"
+      className="border-t border-border bg-surface px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom,0px))] sm:px-4"
       onSubmit={(event) => {
         event.preventDefault();
         void submit();
@@ -51,12 +51,13 @@ export function Composer({ onSend, disabled = false }: Props) {
             onKeyDown={handleKeyDown}
             rows={1}
             maxLength={4000}
+            enterKeyHint="send"
             placeholder="Write a message"
-            className="scroll-thin block max-h-38 w-full resize-none rounded-2xl border border-border bg-bg px-4 py-2.5 text-[15px] leading-relaxed text-ink placeholder:text-muted/70 focus:border-accent"
+            className="scroll-thin block max-h-38 w-full resize-none rounded-2xl border border-border bg-bg px-4 py-2.5 text-base leading-relaxed text-ink placeholder:text-muted/70 focus:border-accent"
           />
         </label>
         <Button type="submit" size="icon" aria-label="Send message" disabled={disabled || draft.trim().length === 0}>
-          <Send size={18} />
+          <Send size={18} aria-hidden="true" />
         </Button>
       </div>
     </form>

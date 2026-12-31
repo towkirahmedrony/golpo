@@ -148,12 +148,12 @@ export function ProfileDialog({ open, onClose }: { open: boolean; onClose: () =>
                 loading={uploading}
                 onClick={() => fileInputRef.current?.click()}
               >
-                <Upload size={16} />
+                <Upload size={16} aria-hidden="true" />
                 {profile?.avatar_path ? 'Change photo' : 'Add photo'}
               </Button>
               {profile?.avatar_path ? (
                 <Button variant="ghost" size="sm" onClick={() => void removeAvatar()} disabled={uploading}>
-                  <Trash2 size={16} />
+                  <Trash2 size={16} aria-hidden="true" />
                   Remove
                 </Button>
               ) : null}
@@ -210,7 +210,7 @@ export function ProfileDialog({ open, onClose }: { open: boolean; onClose: () =>
                       : 'border-border text-muted hover:bg-surface-2 hover:text-ink',
                   )}
                 >
-                  <Icon size={18} />
+                  <Icon size={18} aria-hidden="true" />
                   {option.label}
                 </button>
               );
@@ -239,7 +239,7 @@ export function ProfileDialog({ open, onClose }: { open: boolean; onClose: () =>
                 void signOut();
               }}
             >
-              <LogOut size={16} />
+              <LogOut size={16} aria-hidden="true" />
               Sign out
             </Button>
           </div>
